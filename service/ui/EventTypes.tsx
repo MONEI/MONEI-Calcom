@@ -48,7 +48,7 @@ function describeProblem({ status, reason }: Payments, { hasAccess }: { hasAcces
         ? "We put this event type back as it was. This takes a few minutes, or longer when there is a problem. Until then, a new booking can wait for your answer in Cal.com."
         : "We could not put this event type back. Sign in with Cal.com again, or turn off “Requires confirmation” for it in Cal.com.";
     case "stopped":
-      return `We turned payments off. ${reason ?? ""}`;
+      return `We turned payments off. ${reason ?? ""} When a booking that you have already is cancelled, its refund can take up to a day.`;
     case "ok":
       return undefined;
   }
