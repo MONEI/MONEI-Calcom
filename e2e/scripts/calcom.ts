@@ -6,7 +6,8 @@ const eventTypeVersion = "2026-06-12";
 const slotVersion = "2024-09-04";
 /** The time zone of the test account's schedule, 9:00 to 17:00 from Monday to Friday. */
 const timeZone = "Europe/Madrid";
-const dayMs = 24 * 60 * 60 * 1000;
+const hourMs = 60 * 60 * 1000;
+const dayMs = 24 * hourMs;
 
 export type CalcomBooking = {
   uid: string;
@@ -84,11 +85,17 @@ async function listSlots(eventTypeId: number, daysAhead = 0) {
   return Object.values(days).flatMap((slots) => slots.map(({ start }) => start));
 }
 
-/** The first free days at `time`. Specs that run together use different times. */
-export async function findSlots(eventTypeId: number, time: string, { daysAhead = 3 } = {}) {
+/**
+ * The first free days at `time`. Specs that run together use different times. `withinHours`: how far ahead the
+ * first one may be.
+ */
+export async function findSlots(eventTypeId: number, time: string, { daysAhead = 3, withinHours = Infinity } = {}) {
   const starts = (await listSlots(eventTypeId, daysAhead)).filter((start) => start.includes(`T${time}:`));
   const [first, second] = starts.map((start) => new Date(start).toISOString());
   if (!first || !second) throw new Error(`The test account has no free slots at ${time}`);
+  if (Date.parse(first) > Date.now() + withinHours * hourMs) {
+    throw new Error(`The first free slot at ${time} is more than ${withinHours} hours ahead. Run this spec on another day`);
+  }
   return { first, second };
 }
 
