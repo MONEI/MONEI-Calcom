@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { NO_LINK_ALERT_MS } from "../bookings/bookingPayments.ts";
 import { CalcomError } from "../calcom/errors.ts";
 import type { BookingRow } from "../db/bookings.ts";
 import type { Connection } from "../db/connections.ts";
@@ -107,7 +108,7 @@ export const disableEventType = buildEventTypeRoute(async (_request, ctx, target
 });
 
 function buildBookingView(row: BookingRow, chainPayments: PaymentRow[], { status }: Connection) {
-  const { uid, title, start, amount, currency, state, deadlineAt, linkSentAt, linkError, paymentId } = row;
+  const { uid, title, start, amount, currency, state, deadlineAt, linkSentAt, linkError, paymentId, createdAt } = row;
   // A payment without access to Cal.com could not confirm the booking.
   const isPayable = state === "pending" && Date.now() < deadlineAt && status === "active";
   return {
@@ -120,6 +121,9 @@ function buildBookingView(row: BookingRow, chainPayments: PaymentRow[], { status
     deadlineAt,
     linkSentAt,
     linkError,
+    /** The first link mail is still on its way, and nothing is wrong yet. */
+    isSendingLink:
+      isPayable && linkSentAt === undefined && linkError === undefined && Date.now() < createdAt + NO_LINK_ALERT_MS,
     /** For the merchant to send to the booker again. */
     payUrl: isPayable && paymentId !== undefined ? `${PAYMENT_PAGE_URL}/${encodeURIComponent(paymentId)}` : undefined,
     isRefunding: chainPayments.some(({ refund }) => refund === "refunding"),
