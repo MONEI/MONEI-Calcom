@@ -113,7 +113,7 @@ The deployment reads these variables. For CodeBuild with `buildspec.yml`, set `S
 | `PUBLIC_BASE_URL` | `public-base-url` | The HTTPS origin of the app with no path, such as `https://bookings.example.com` |
 | `ALARM_TOPIC_ARN` | `alarm-topic-arn` | The SNS topic for the alarm. Without it, the deployment fails |
 | `CALCOM_CLIENT_ID` | `calcom-client-id` | The id of your Cal.com OAuth client |
-| `DEADLINE_MINUTES` | `deadline-minutes`, read for `dev` only | The time to pay. The default is 120, and a stage named `prod` accepts only that. The texts for the booker always say 2 hours |
+| `DEADLINE_MINUTES` | `deadline-minutes`, read for `dev` only | The time to pay. The default is 120, and a stage named `prod` accepts only that. The price line and the settings page always say 2 hours |
 | `MONEI_CONNECT_URL` | `connect-url`, read for `dev` only | The origin of Connect with MONEI. Use `https://oauth.monei.com`, the default of every stage except `dev` |
 
 Without a correct `PUBLIC_BASE_URL` and `CALCOM_CLIENT_ID`, the deployment can end with no error, but the app does not start.
