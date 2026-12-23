@@ -9,6 +9,9 @@ test("a disconnect puts the event type back, and a paid booking keeps its refund
   test.setTimeout(90 * 60_000);
   const eventType = await run.createEventType("disconnect");
   const { id, title } = eventType;
+  // The connector looks once an hour at a booking of the next 48 hours, and once a day at a later one. So this
+  // comes first: on a day without such a slot, nothing is changed or disconnected.
+  const slots = await findSlots(id, "14:00", { daysAhead: 1, withinHours: 48 });
   await changeEventType(id, {
     description: "Original text.",
     confirmationPolicy: {
@@ -21,8 +24,6 @@ test("a disconnect puts the event type back, and a paid booking keeps its refund
   await saveSettings({ title, price: "10.00", refund: 0 });
   expect((await readEventType(id)).confirmationPolicy).not.toEqual(confirmationPolicy);
 
-  // The connector looks once an hour at a booking of the next 48 hours, and once a day at a later one.
-  const slots = await findSlots(id, "14:00", { daysAhead: 1 });
   const { uid, paymentId } = await run.bookAndPay({ ...eventType, slots }, page);
 
   expect(await run.disconnect()).toContain("You are disconnected. Your event types are back as they were.");

@@ -99,6 +99,21 @@ it("gives back the policy and keeps the merchant's later text, with no price lin
   expect(await getRow()).toBeUndefined();
 });
 
+// The look for waiting bookings can take many seconds, and the merchant can save a new text meanwhile.
+it("keeps the text that the merchant writes while payments are turned off", async () => {
+  const { enable, disable, type } = await seedType();
+  await enable();
+  calcom.interruptWith((step) => {
+    if (step !== "patch") return;
+    calcom.interruptWith(undefined);
+    type.fields.description = `Bring your papers and an ID.\n\n${priceLine}`;
+  });
+
+  expect(await disable()).toBeUndefined();
+
+  expect(type.fields).toMatchObject({ confirmationPolicy: { disabled: true }, description: "Bring your papers and an ID." });
+});
+
 it("restores the first policy after a drift fix and a change of the settings", async () => {
   const original = {
     type: "time",
@@ -158,6 +173,19 @@ it("keeps one webhook when Cal.com made it but its answer never came", async () 
 
   expect(await getRow()).toMatchObject({ status: "ok" });
   expect(listOurs().map(({ id }) => id)).toEqual(["hook-1"]);
+});
+
+// Our own policy is on the type by then, and would be kept as the merchant's.
+it("restores the first policy when the merchant tried twice to turn payments on", async () => {
+  const { enable, disable, type } = await seedType();
+  calcom.failNext("listWebhooks", 503);
+  await expect(enable()).rejects.toMatchObject({ kind: "retryable" });
+  expect(type.fields.confirmationPolicy).toMatchObject(shownPolicy);
+
+  expect(await enable()).toBeUndefined();
+  await disable();
+
+  expect(type.fields.confirmationPolicy).toMatchObject({ disabled: true });
 });
 
 it("puts the type back when Cal.com refuses the webhook", async () => {
@@ -1015,4 +1043,18 @@ it("finds a booking of before the restore when the merchant turns the type on ag
 
   expect(await getBooking("bkLost")).toMatchObject({ state: "pending", amount: 5000 });
   expect(await getBooking("bkMerchant")).toBeUndefined();
+});
+
+it("keeps the text that the merchant writes while they turn the type on again before the restore ended", async () => {
+  const { enable, disable, type } = await seedType();
+  await enable();
+  calcomBookings.failNext("list", 503);
+  await expect(disable()).rejects.toMatchObject({ kind: "retryable" });
+  calcomBookings.interruptWith(() => {
+    type.fields.description = `Bring your papers and an ID.\n\n${priceLine}`;
+  });
+
+  expect(await enable({ amount: 6000 })).toBeUndefined();
+
+  expect(type.fields.description).toBe(`Bring your papers and an ID.\n\n${priceLine.replace("50.00", "60.00")}`);
 });
