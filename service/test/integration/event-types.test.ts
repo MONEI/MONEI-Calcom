@@ -1044,3 +1044,17 @@ it("finds a booking of before the restore when the merchant turns the type on ag
   expect(await getBooking("bkLost")).toMatchObject({ state: "pending", amount: 5000 });
   expect(await getBooking("bkMerchant")).toBeUndefined();
 });
+
+it("keeps the text that the merchant writes while they turn the type on again before the restore ended", async () => {
+  const { enable, disable, type } = await seedType();
+  await enable();
+  calcomBookings.failNext("list", 503);
+  await expect(disable()).rejects.toMatchObject({ kind: "retryable" });
+  calcomBookings.interruptWith(() => {
+    type.fields.description = "Bring your papers and an ID.";
+  });
+
+  expect(await enable()).toBeUndefined();
+
+  expect(type.fields.description).toBe(`Bring your papers and an ID.\n\n${priceLine}`);
+});

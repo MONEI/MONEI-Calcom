@@ -365,8 +365,9 @@ export function createEventTypeSetup({
         const { connection, eventTypeId } = run;
         if (connection.disconnectedAt !== undefined) return lockRefusals.gone;
         if (connection.moneiKey === undefined) return { status: 409, error: "Add a MONEI API key first." };
-        const { eventType, reason } = await readEligible(run);
-        if (!eventType) return { status: 409, error: reasonTexts[reason] };
+        const found = await readEligible(run);
+        if (!found.eventType) return { status: 409, error: reasonTexts[found.reason] };
+        let { eventType } = found;
         if (hasRow(run) && (run.row.status === "ok" || run.row.status === "broken")) {
           await changeSettings(run, eventType, parsed);
           return undefined;
@@ -377,6 +378,8 @@ export function createEventTypeSetup({
         if (previous?.status === "restoring") {
           // The restore did not get to its list, and the new `enabledAt` hides the older bookings.
           await claims.claimWaiting({ connection, eventType: previous }, run.calcom);
+          // As in `restore`: the merchant can have saved another text since the first read.
+          eventType = (await findEventType(run)) ?? eventType;
         }
         const row = await eventTypes.save({ ...connection, eventTypeId }, previous, {
           ...parsed,
