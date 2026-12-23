@@ -48,7 +48,6 @@ test("a disconnect puts the event type back, and a paid booking keeps its refund
     expect(await countWebhooks(id)).toBe(0);
     expect((await readBooking(uid)).status).toBe("accepted");
 
-    // The webhook is gone too, so only the hourly look at the booking finds the cancel.
     await booker.cancel(uid);
     await expect
       .poll(() => readPaymentStatus(readPaymentId(payUrl)), { timeout: 75 * 60_000, intervals: [60_000] })

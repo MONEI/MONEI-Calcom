@@ -947,7 +947,8 @@ The page is written (2026-12-22); it is published with the launch.
   - pay, then the booker reschedules: the new booking is confirmed, the payment is still `SUCCEEDED`, and there is no second payment
   - pay, then the host reschedules: the new booking is confirmed, and a cancel of it inside the rule refunds (this checks the real host-reschedule webhook)
   - disable and disconnect: the type's original settings are back
-  - the settings page: connect, turn on, change to "No refund" and to 0 hours, turn off, disconnect; each state text of the lists shows
+  - the settings page: connect, turn on, change to "No refund" and to 0 hours, turn off, disconnect; the state text of each booking and event type of these scenarios shows
+- [ ] the other state texts of the lists: a link that was not sent, a booking confirmed before it was paid, a refund that failed or is not done yet, an event type that needs attention (not run: a normal flow does not reach them)
 - [ ] a type with an enabled payment app cannot be enabled, and one whose payment app was switched off can (not run: it needs an account with another payment provider)
 - [x] check on the real services, and write each answer here:
   - one signed Cal.com webhook and one MONEI callback pass through the deployed routes (the byte-exact body and the signature): yes. The link goes out seconds after the booking, and a payment is confirmed when the booker does not come back from the payment page
@@ -957,7 +958,7 @@ The page is written (2026-12-22); it is published with the launch.
   - `bookingFieldsResponses.email` is the booker, on a booking with guests: yes
   - the "Open payment page" address of the bookings list opens the payment: yes
 - [ ] a forced `critical` log on each function reaches the alarm topic
-- [x] each spec cleans up after itself, also when it fails (cancel bookings, disable and delete its type)
+- [x] each spec cleans up after itself, also when it fails (cancel bookings, disable and delete its type; the disconnect spec cancels its booking and deletes its type)
 - [x] runs headless; run the E2E
 **Gate before the production release (not before the end of this task):** one reschedule check by hand, details kept internally. It can change row 7. The checks on the real services above are done too, and the deploy build ran the whole test suite (`scripts/test-without-docker.sh`).
 
