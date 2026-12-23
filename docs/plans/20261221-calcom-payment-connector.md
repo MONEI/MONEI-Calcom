@@ -961,7 +961,7 @@ The page is written (2026-12-22); it is published with the launch.
   - `bookingFieldsResponses.email` is the booker, on a booking with guests: yes
   - the "Open payment page" address of the bookings list opens the payment: yes
 - [x] a forced `critical` log on each function reaches the alarm topic: yes. The metric counted a line of `http` and a line of `sweep`, the alarm sent one alert, and it went back to OK by itself about 7 minutes after the last line. While it is on, a further critical line sends no second alert
-- [x] each spec cleans up after itself, also when it fails (cancel bookings, disable and delete its type; the disconnect spec cancels its booking and deletes its type)
+- [x] each spec cleans up after itself, also when it fails (cancel bookings, turn payments off, delete its type; after the disconnect of the disconnect spec, payments are off already)
 - [x] runs headless; run the E2E
 **Gate before the production release (not before the end of this task):** one reschedule check by hand, details kept internally. It can change row 7. The checks on the real services above are done too, and the deploy build ran the whole test suite (`scripts/test-without-docker.sh`).
 

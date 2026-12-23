@@ -1,7 +1,7 @@
 import { expect, type Page, test as base } from "@playwright/test";
 import { book, type CalcomEventType, createEventType, deleteEventType, findSlots, host, readBooking } from "../../scripts/calcom.ts";
 import { payOnHostedPage, readPaymentId } from "./hosted.ts";
-import { dismiss, findConnectorBooking, readPaymentsStatus, type RefundRule, saveSettings, turnOff, waitForState } from "./settings.ts";
+import { disconnect, dismiss, findConnectorBooking, readPaymentsStatus, type RefundRule, saveSettings, turnOff, waitForState } from "./settings.ts";
 
 /** The connector did not see the end of a booking in these states. */
 const openStates = ["pending", "paid", "confirmed"];
@@ -9,6 +9,8 @@ const openStates = ["pending", "paid", "confirmed"];
 type PaidType = CalcomEventType & { slots: { first: string; second: string } };
 
 type Run = {
+  /** A new event type without payments. */
+  createEventType(name: string): Promise<CalcomEventType>;
   /** A new event type with payments on. `time`: see `findSlots`. */
   createPaidType(options: { name: string; time: string; refund?: RefundRule }): Promise<PaidType>;
   /** Books, and waits until the payment link is sent. */
@@ -17,12 +19,18 @@ type Run = {
   bookAndPay(eventType: PaidType, page: Page): Promise<{ uid: string; paymentId: string }>;
   /** Has the clean-up cancel this booking too. */
   track(uid: string): void;
+  /** Ends the connection, and returns the last message of the page. */
+  disconnect(): Promise<string>;
 };
 
+/** After a disconnect the connector answers nothing more, and payments are off for every event type. */
+type CleanUp = { isDisconnected: boolean };
+
 /** Waits for the connector too: the webhook that tells it about the cancel goes with the event type. */
-async function endBooking(uid: string) {
+async function endBooking(uid: string, { isDisconnected }: CleanUp) {
   const { status, rescheduledToUid } = await readBooking(uid);
   if (["pending", "accepted"].includes(status) && !rescheduledToUid) await host.cancel(uid);
+  if (isDisconnected) return;
   await expect
     .poll(async () => openStates.includes((await findConnectorBooking(uid))?.state ?? "none"), {
       timeout: 400_000,
@@ -31,8 +39,8 @@ async function endBooking(uid: string) {
     .toBe(false);
 }
 
-async function removeEventType({ id, title }: CalcomEventType) {
-  const status = await readPaymentsStatus(id);
+async function removeEventType({ id, title }: CalcomEventType, { isDisconnected }: CleanUp) {
+  const status = isDisconnected ? undefined : await readPaymentsStatus(id);
   if (status !== undefined) {
     await (status === "stopped" ? dismiss(title) : turnOff(title)).catch(() => undefined);
     await expect.poll(() => readPaymentsStatus(id), { timeout: 400_000, intervals: [3_000, 15_000] }).toBeUndefined();
@@ -46,11 +54,16 @@ export const test = base.extend<{ run: Run }>({
     async ({}, use) => {
       const eventTypes: CalcomEventType[] = [];
       const uids: string[] = [];
+      let isDisconnected = false;
 
       const run: Run = {
-        async createPaidType({ name, time, refund = 0 }) {
+        async createEventType(name) {
           const eventType = await createEventType(`E2E ${name} ${Date.now().toString(36)}`);
           eventTypes.push(eventType);
+          return eventType;
+        },
+        async createPaidType({ name, time, refund = 0 }) {
+          const eventType = await run.createEventType(name);
           await saveSettings({ title: eventType.title, price: "10.00", refund });
           return { ...eventType, slots: await findSlots(eventType.id, time) };
         },
@@ -74,11 +87,16 @@ export const test = base.extend<{ run: Run }>({
           return { uid, paymentId };
         },
         track: (uid) => uids.push(uid),
+        async disconnect() {
+          const report = await disconnect();
+          isDisconnected = true;
+          return report;
+        },
       };
       await use(run);
 
-      const ends = await Promise.allSettled(uids.map(endBooking));
-      const removals = await Promise.allSettled(eventTypes.map(removeEventType));
+      const ends = await Promise.allSettled(uids.map((uid) => endBooking(uid, { isDisconnected })));
+      const removals = await Promise.allSettled(eventTypes.map((eventType) => removeEventType(eventType, { isDisconnected })));
       const problems = [...ends, ...removals].flatMap((result) => (result.status === "rejected" ? [String(result.reason)] : []));
       if (problems.length > 0) throw new Error(`The clean-up is not complete:\n${problems.join("\n")}`);
     },
