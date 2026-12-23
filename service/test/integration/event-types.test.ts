@@ -1051,10 +1051,10 @@ it("keeps the text that the merchant writes while they turn the type on again be
   calcomBookings.failNext("list", 503);
   await expect(disable()).rejects.toMatchObject({ kind: "retryable" });
   calcomBookings.interruptWith(() => {
-    type.fields.description = "Bring your papers and an ID.";
+    type.fields.description = `Bring your papers and an ID.\n\n${priceLine}`;
   });
 
-  expect(await enable()).toBeUndefined();
+  expect(await enable({ amount: 6000 })).toBeUndefined();
 
-  expect(type.fields.description).toBe(`Bring your papers and an ID.\n\n${priceLine}`);
+  expect(type.fields.description).toBe(`Bring your papers and an ID.\n\n${priceLine.replace("50.00", "60.00")}`);
 });
