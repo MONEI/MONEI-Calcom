@@ -948,8 +948,11 @@ The page is written (2026-12-22); it is published with the launch.
   - pay, then the host reschedules: the new booking is confirmed, and a cancel of it inside the rule refunds (this checks the real host-reschedule webhook)
   - disable and disconnect: the type's original settings are back
   - the settings page: connect, turn on, change to "No refund" and to 0 hours, turn off, disconnect; the state text of each booking and event type of these scenarios shows
-- [ ] the other state texts of the lists: a link that was not sent, a booking confirmed before it was paid, a refund that failed or is not done yet, an event type that needs attention (not run: a normal flow does not reach them)
-- [ ] a type with an enabled payment app cannot be enabled, and one whose payment app was switched off can (not run: it needs an account with another payment provider)
+- [x] the other states of the lists, not run on the real services because a normal flow does not reach them. The tests check the state that the page gets, not its words:
+  - a link that was not sent, a refund that failed, an event type that needs attention: covered by `service/test/integration/settings.test.ts`
+  - a booking confirmed before it was paid: covered by `service/test/integration/booking-payments.test.ts`
+- [ ] ⚠️ the state text of a refund that is not done yet: not run on the real services, and no test covers what the bookings list says about it. `booking-payments.test.ts` covers the refund itself
+- [x] a type with an enabled payment app cannot be enabled, and one whose payment app was switched off can: not run on the real services, because it needs an account with another payment provider; covered by `service/test/integration/event-types.test.ts`
 - [x] check on the real services, and write each answer here:
   - one signed Cal.com webhook and one MONEI callback pass through the deployed routes (the byte-exact body and the signature): yes. The link goes out seconds after the booking, and a payment is confirmed when the booker does not come back from the payment page
   - which booking `rescheduledToUid` names after a second new booking from one old one: the latest new booking
@@ -957,7 +960,7 @@ The page is written (2026-12-22); it is published with the launch.
   - whether `GET /v2/event-types` returns every type of an account with more than 100 (the public API reference describes no paging): yes, all 114 in one answer
   - `bookingFieldsResponses.email` is the booker, on a booking with guests: yes
   - the "Open payment page" address of the bookings list opens the payment: yes
-- [ ] a forced `critical` log on each function reaches the alarm topic
+- [x] a forced `critical` log on each function reaches the alarm topic: yes. The metric counted a line of `http` and a line of `sweep`, the alarm sent one alert, and it went back to OK by itself about 7 minutes after the last line. While it is on, a further critical line sends no second alert
 - [x] each spec cleans up after itself, also when it fails (cancel bookings, disable and delete its type; the disconnect spec cancels its booking and deletes its type)
 - [x] runs headless; run the E2E
 **Gate before the production release (not before the end of this task):** one reschedule check by hand, details kept internally. It can change row 7. The checks on the real services above are done too, and the deploy build ran the whole test suite (`scripts/test-without-docker.sh`).
