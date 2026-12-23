@@ -55,7 +55,7 @@ Read a booking under its chain lock with `bookings.findLive`, not `bookings.get`
 - Open MONEI with a stored key only with `ctx.openMoneiFor({ moneiKey }, deadline)`. A key that is not stored yet goes through `attachMoneiKey`, which checks it first.
 - Connect with MONEI always makes a key, also when we then refuse it, and we cannot revoke it. Each outcome of `completeConnect` names the key that the merchant must revoke.
 - A refresh token works once. Do not shorten the time cap of a refresh, and do not start one without time to read its answer.
-- `CalcomError.kind` decides what a caller does. `reconnect` comes only from an `invalid_grant`. On a stored refresh token it sets `needs_reconnect`; on the code exchange of a sign-in it marks no connection.
+- `CalcomError.kind` decides what a caller does. `reconnect` comes from an `invalid_grant`, or from a connection that is marked or gone already. An `invalid_grant` on a stored refresh token sets `needs_reconnect`; one on the code exchange of a sign-in marks no connection.
 - Read a booking, a payment or an event type that a row knows only through `readKnown` (`missing.ts`), the one rule for a 404: a failed read like any other, until an hour passed with no read that finds the thing. Only then is it gone. Pass its error on, so that the row is stored and tried again, and do not add another check for a 404. Without a row (a webhook, a walk) the 404 is thrown, so that somebody asks again.
 - A `retryable` failure says nothing about the result: the call may have worked. Leave the row open and let the sweep finish. Undo only after a refusal.
 - A refusal never turns payments off for an event type that is on: every later booking would be free. A refused repair makes the type `broken` and is a failed try, so a type that stays `broken` raises the alarm. A refused change of the settings leaves the row as it was, and the next sweep repairs the type.
@@ -73,7 +73,7 @@ Read a booking under its chain lock with `bookings.findLive`, not `bookings.get`
 - A cancel time comes only from a booking that Cal.com shows as cancelled (`computeCancelTime`), never from a 404. The arrival of a cancel webhook counts for that time also when the read right after it shows no cancel. One more read comes an hour after the webhook, and a read from then on that shows no cancel ends it (`findUnseenCancel`).
 - A booking that is gone ends as if it was cancelled. Only a `confirmed` one is refunded just for a recorded cancel in time; else it stays in `check` until its start, and a person decides (`keepGone`). A payment that is gone raises the alarm when its money was not decided about.
 - A row whose booking, or the one that came after it, cannot be read ends 7 days after its start (`endUnread`), so that the purge can run. The hour after a 404 of either one comes first. When only the one that came after it cannot be read, the end logs `booking_not_checked`, once. One with money that we may owe does not end (`mayOweRefund`): a `paid` booking, a `confirmed` one with a recorded cancel or whose confirm we still owe (`isConfirmOwed`), and a payment in `refunding` stay open.
-- MONEI must refuse a refund three times in a row before it is `refund_failed` (`refusals`). A 401, 409, 429, 5xx or no answer is no refusal, and starts the count again.
+- MONEI must refuse a refund three times in a row before it is `refund_failed` (`refusals`). A 401, 403, 408, 409, 429, 5xx or no answer is no refusal, and starts the count again.
 - An accepted booking that nobody paid ends in `saveAcceptedUnpaid`, and only there.
 - A payment covers only bookings of the same event type and host. Ask `coversBooking` (`decide.ts`) before a chain goes on to another uid, with the new booking as Cal.com shows it, and do not add a second check. When it says no, the old booking ends like a cancelled one (`endBeforeNext`), and the new one is claimed like every new booking.
 - A move is one transaction: the old row, the new row and `PAY#.uid`. `readBooking` reads the new booking (`run.next`) before it. Confirm or decline the new uid only after it.
@@ -94,10 +94,10 @@ The webhook, the callback and the booker's pages have no session.
 
 ## Settings page
 
-`service/ui` calls the routes behind `requireSession`; each write is also behind `requireSameOrigin`.
+`service/ui` calls the routes behind `requireSession`; each write is also behind `requireSameOrigin`. The sign-out needs no session.
 
 - Titles and texts from Cal.com are hostile: render them as text only. The CSP (`serveConfigUi.ts` and `serverless.yml`) blocks inline scripts and native form posts, so the page sends with `fetch`.
-- Send a change only through `run` (`ui/hooks.ts`): it stops a second click and loads the lists again, also after a failure.
+- Send a change only through `run` (`ui/hooks.ts`): it stops a second click, and runs `after`, which loads the list again, also after a failure.
 - No route returns a key, a token or booker data to the page.
 - A disconnect ends the session, so its answer must have all that the merchant still needs to know.
 
