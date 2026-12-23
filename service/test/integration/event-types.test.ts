@@ -175,6 +175,19 @@ it("keeps one webhook when Cal.com made it but its answer never came", async () 
   expect(listOurs().map(({ id }) => id)).toEqual(["hook-1"]);
 });
 
+// Our own policy is on the type by then, and would be kept as the merchant's.
+it("restores the first policy when the merchant tried twice to turn payments on", async () => {
+  const { enable, disable, type } = await seedType();
+  calcom.failNext("listWebhooks", 503);
+  await expect(enable()).rejects.toMatchObject({ kind: "retryable" });
+  expect(type.fields.confirmationPolicy).toMatchObject(shownPolicy);
+
+  expect(await enable()).toBeUndefined();
+  await disable();
+
+  expect(type.fields.confirmationPolicy).toMatchObject({ disabled: true });
+});
+
 it("puts the type back when Cal.com refuses the webhook", async () => {
   const { enable, getRow, type } = await seedType();
   calcom.failNext("createWebhook", 400);
