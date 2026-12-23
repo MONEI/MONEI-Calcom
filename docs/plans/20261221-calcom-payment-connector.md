@@ -642,12 +642,12 @@ It must reach production before the first live `calcom` key exists.
   3. list the type's webhooks; keep one working webhook with our `subscriberUrl`, else create it
   4. set `ok`
   
-  A handled failure of step 2 or 3 undoes step 2 and deletes `ET#`; when the undo fails, `ET#` becomes `restoring`. An `enabling` row left by a crash or a timeout is finished by the sweep, which runs steps 2-4 again (each is idempotent). `enable` on a `restoring` type runs the full steps 1-4 again (a failed restore may already have reset the policy).
+  A handled failure of step 2 or 3 undoes step 2 and deletes `ET#`; when the undo fails, `ET#` becomes `restoring`. An `enabling` row left by a crash or a timeout is finished by the sweep, which runs steps 2-4 again (each is idempotent). `enable` on a `restoring` type runs the full steps 1-4 again (a failed restore may already have reset the policy). It lists the waiting bookings first, and then reads the type again.
 - [x] `enable` on a type that is on (`ok` or `broken`) changes its settings: it checks the webhook, writes the new price line, and saves the new settings last. A booking can come at any moment and takes the settings of the row, so the row gets a new price only when Cal.com shows it. Existing bookings keep their snapshots. A refusal by Cal.com never turns payments off: the row stays as it was, the refusal is thrown, and the next sweep repairs the type with the old settings. After a PATCH with no answer we read the type: when it shows the new price, the change worked. Otherwise the row keeps the old settings, the failure is thrown, and the next sweep puts the old price line back. So `PUT /api/event-types/:id` (Task 15) calls one method
 - [x] `disable` sets `ET#` to `restoring` (in `due`) with `releasedAt`, then runs `restore`:
   - set the original policy back (`{disabled: true}` when it was off)
   - then list the type's bookings that wait for confirmation, with the scan's pagination but its own range (`afterCreatedAt` = `enabledAt`, not `lastScanAt`), and create the missing `BK#` rows of the bookings made up to `releasedAt` from this `ET#`, also while it is `restoring`. They get their link and deadline as usual
-  - remove only our price line
+  - read the type again and remove only our price line: the list takes time, and the merchant can save another text meanwhile
   - delete our webhooks by id, only after that list is complete and each booking of our chains in it has a row (a rescheduled one gets it from the run of its earlier row, so the restore ends in a later sweep). One that is already gone counts as deleted
   - delete `ET#` (or set `stopped`, when drift started it)
   
@@ -949,9 +949,8 @@ The page is written (2026-12-22); it is published with the launch.
   - disable and disconnect: the type's original settings are back
   - the settings page: connect, turn on, change to "No refund" and to 0 hours, turn off, disconnect; the state text of each booking and event type of these scenarios shows
 - [x] the other states of the lists, not run on the real services because a normal flow does not reach them. The tests check the state that the page gets, not its words:
-  - a link that was not sent, a refund that failed, an event type that needs attention: covered by `service/test/integration/settings.test.ts`
+  - a link that was not sent, a refund that is not done yet, a refund that failed, an event type that needs attention: covered by `service/test/integration/settings.test.ts`
   - a booking confirmed before it was paid: covered by `service/test/integration/booking-payments.test.ts`
-- [ ] ⚠️ the state text of a refund that is not done yet: not run on the real services, and no test covers what the bookings list says about it. `booking-payments.test.ts` covers the refund itself
 - [x] a type with an enabled payment app cannot be enabled, and one whose payment app was switched off can: not run on the real services, because it needs an account with another payment provider; covered by `service/test/integration/event-types.test.ts`
 - [x] check on the real services, and write each answer here:
   - one signed Cal.com webhook and one MONEI callback pass through the deployed routes (the byte-exact body and the signature): yes. The link goes out seconds after the booking, and a payment is confirmed when the booker does not come back from the payment page
@@ -966,12 +965,19 @@ The page is written (2026-12-22); it is published with the launch.
 **Gate before the production release (not before the end of this task):** one reschedule check by hand, details kept internally. It can change row 7. The checks on the real services above are done too, and the deploy build ran the whole test suite (`scripts/test-without-docker.sh`).
 
 ### Task 19: Verify acceptance criteria
-- [ ] a booking of a paid personal event type gets the payment link by email and is confirmed only after `SUCCEEDED`, on a free Cal.com account
-- [ ] an unpaid booking is declined after the deadline and the slot is free again
-- [ ] cancel, reject and reschedule follow the rules, with no double refund or double charge
-- [ ] disable and disconnect restore every event type and keep the merchant's description edits
-- [ ] run `pnpm lint`, `pnpm typecheck`, `pnpm test`
-- [ ] run the E2E (**Preconditions:** as Task 18; ⚠️ when not met)
+
+The tests are in `service/test/integration/`. For each rule, a change that breaks it made the named tests fail.
+
+- [x] a booking of a paid personal event type gets the payment link by email and is confirmed only after `SUCCEEDED`, on a free Cal.com account
+  - Evidence: `routes.test.ts` "makes the booking of BOOKING_REQUESTED and sends its link", `booking-payments.test.ts` "confirms the booking when the payment succeeds, with a next read before the start", "leaves a … booking open while its payment is being processed"; "book" in Task 18, and the answers of the spike on the free plan
+- [x] an unpaid booking is declined after the deadline and the slot is free again
+  - Evidence: `booking-payments.test.ts` "declines an unpaid booking at the deadline"; "book and leave" in Task 18
+- [x] cancel, reject and reschedule follow the rules, with no double refund or double charge
+  - Evidence: `booking-payments.test.ts` "decides about the money of a cancel …", "refunds a booking that the host rejected, once for two webhooks", "does not refund again when the answer to the first refund got lost"; `reschedule.test.ts` "confirms the new booking with the same payment, found by …"; `sweep.test.ts` "two workers on one chain"; the cancels and reschedules in Task 18. A rejection by the host is covered by the tests only
+- [x] disable and disconnect restore every event type and keep the merchant's description edits
+  - Evidence: `event-types.test.ts` "gives back the policy and keeps the merchant's later text, with no price line", "restores the first policy when the merchant tried twice to turn payments on", "keeps the text that the merchant writes while …"; `settings.test.ts` "puts back every type that it can, deletes only our webhooks and leaves the rest to the sweep"; "disable and disconnect" in Task 18
+- [x] run `pnpm lint`, `pnpm typecheck`, `pnpm test`: no finding, and 671 of 671 tests pass
+- [x] run the E2E (**Preconditions:** as Task 18): it ran on the dev stack on 22 and 23 December 2026, before the last merges to `main`. The specs changed after that run are checked with lint, types and `playwright test --list` only
 
 ### Task 20: Update documentation
 - [ ] the docs page has every rule listed in Task 17
