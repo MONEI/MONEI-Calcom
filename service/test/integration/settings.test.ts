@@ -1,5 +1,5 @@
 import nock from "nock";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { BookingRow } from "../../src/db/bookings.ts";
 import { calcomApi, readCalcomFixture } from "./apiServer.ts";
 import { minute, useBookings } from "./bookingServer.ts";
@@ -204,6 +204,7 @@ describe("the bookings", () => {
         state: "pending",
         deadlineAt: Date.UTC(2027, 1, 1, 11),
         linkSentAt: Date.UTC(2027, 1, 1, 9),
+        isSendingLink: false,
         payUrl: "https://secure.monei.com/payments/pay-2",
         isRefunding: false,
         failedRefunds: [],
@@ -219,8 +220,33 @@ describe("the bookings", () => {
 
     const [booking] = await listBookings();
 
-    expect(booking).toMatchObject({ state: "pending", linkError: "The request was refused" });
+    expect(booking).toMatchObject({ state: "pending", linkError: "The request was refused", isSendingLink: false });
     expect(booking).not.toHaveProperty("linkSentAt");
+  });
+
+  // An alarm for each new booking, or none for a booker who never gets a link.
+  it("says that a link is on its way until it is late", async () => {
+    const { add, sendWebhook, listBookings } = await pages();
+    add("bk1");
+    server.monei.failNext("create", 503);
+    await sendWebhook("bk1");
+
+    expect(await listBookings()).toMatchObject([{ state: "pending", isSendingLink: true }]);
+    vi.setSystemTime(Date.UTC(2027, 1, 1, 9, 14));
+    expect(await listBookings()).toMatchObject([{ isSendingLink: true }]);
+    vi.setSystemTime(Date.UTC(2027, 1, 1, 9, 15));
+    expect(await listBookings()).toMatchObject([{ isSendingLink: false }]);
+  });
+
+  // The merchant waits for a link that we cannot send before they sign in again.
+  it("does not say that a link is on its way without access to Cal.com", async () => {
+    const { connectionId, add, sendWebhook, listBookings } = await pages();
+    add("bk1");
+    server.monei.failNext("create", 503);
+    await sendWebhook("bk1");
+    await patchConnection(connectionId, { status: "needs_reconnect" });
+
+    expect(await listBookings()).toMatchObject([{ state: "pending", isSendingLink: false }]);
   });
 
   // The merchant sends the link again, and the booker pays for a booking that is over or cannot be confirmed.

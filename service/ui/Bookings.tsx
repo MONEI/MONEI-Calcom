@@ -14,10 +14,11 @@ function endSentence(text: string) {
   return /[.!?]$/.test(text) ? text : `${text}.`;
 }
 
-function describeState({ state, linkSentAt, deadlineAt, isRefunding, failedRefunds }: BookingView) {
+function describeState({ state, linkSentAt, isSendingLink, deadlineAt, isRefunding, failedRefunds }: BookingView) {
   switch (state) {
     case "pending":
       if (Date.now() >= deadlineAt) return "Not paid in time. We are declining it, unless it is confirmed already.";
+      if (isSendingLink) return "We are sending the payment link to the booker. This can take a few minutes.";
       return linkSentAt === undefined
         ? "Payment link not sent."
         : `Waiting for the payment until ${formatTime(deadlineAt)}.`;
@@ -38,11 +39,11 @@ function describeState({ state, linkSentAt, deadlineAt, isRefunding, failedRefun
 
 /** What the merchant must do about a booking. */
 function listProblems(booking: BookingView, mode?: Mode) {
-  const { state, linkSentAt, linkError, deadlineAt, payUrl, failedRefunds, start } = booking;
+  const { state, linkSentAt, isSendingLink, linkError, deadlineAt, payUrl, failedRefunds, start } = booking;
   const problems = failedRefunds.map(
     (paymentId) => `The refund of payment ${paymentId} failed. Refund it in the MONEI dashboard, if you did not do so yet.`,
   );
-  if (state === "pending" && linkSentAt === undefined && Date.now() < deadlineAt) {
+  if (state === "pending" && linkSentAt === undefined && !isSendingLink && Date.now() < deadlineAt) {
     const reason = linkError === undefined ? "" : ` MONEI says: ${endSentence(linkError)}`;
     const testHint =
       mode === "test" ? " In test mode, book with the email address of your MONEI account admin." : "";
