@@ -92,12 +92,10 @@ function hasWork({ duePK, checkPK }: BookingRow) {
 
 /**
  * Whether a booking that we cannot read is over for so long that its row ends. The hour after a 404 comes
- * first: see `readKnown`.
+ * first, also when it is about the booking that came after it: see `readKnown`.
  */
-function isLongOver({ uid, start, missing }: BookingRow) {
-  const missingSince = missing?.[uid];
-  const isMissing = missingSince !== undefined && !isGone(missingSince);
-  return !isMissing && Date.now() - start >= UNREAD_END_MS;
+function isLongOver({ start, missing = {} }: BookingRow) {
+  return Object.values(missing).every((since) => isGone(since)) && Date.now() - start >= UNREAD_END_MS;
 }
 
 /** Whether the payment was made with the MONEI account and mode that the connection has now. */
@@ -330,14 +328,19 @@ export function createBookingPayments({
 
   /**
    * Cal.com still does not show the booking, or the one that came after it, days after its start. So no read
-   * decides about it any more, and its row must not hold up the purge for good.
+   * decides about it any more, and its row must not hold up the purge for good. When only the one that came
+   * after it cannot be read, a person must hear of it once: a paid booker can wait there for an answer.
    */
   async function endUnread(run: Run): Promise<void> {
-    const { state } = run.row;
+    const { state, start, failingSince = Date.now(), alerts } = run.row;
     if (state === "confirmed_unpaid") return saveAcceptedUnpaid(run);
     if (state === "pending" && (await endUnpaid(run)) === "done") return;
     if (mayOweRefund(run.row)) return postpone(run);
-    return save(run, {}, {});
+    if (!run.booking) return save(run, {}, {});
+    // A scan can give the row work again, so an alert since the row could first end counts too.
+    const isTold = (alerts?.booking_not_checked ?? 0) >= Math.min(failingSince, start + UNREAD_END_MS);
+    if (!isTold) log("critical", "booking_not_checked", getIds(run));
+    return save(run, { alerts: { ...alerts, booking_not_checked: Date.now() } }, {});
   }
 
   async function followBooking(run: Run): Promise<void> {
@@ -391,9 +394,7 @@ export function createBookingPayments({
    * claim gives the new one a chain of its own, when it is ours.
    */
   async function endBeforeNext(run: Run, uid: string) {
-    if (run.row.state !== "cancelled_kept") await endBooking(run);
-    // Its money is decided about: it must not wait for one more booking that comes after it.
-    if (run.row.state === "cancelled_kept") await save(run, { movedTo: uid }, {});
+    return run.row.state === "cancelled_kept" ? save(run, { movedTo: uid }, {}) : endBooking(run);
   }
 
   /** The new booking, `uid`, is gone, so the chain cannot go there and ends as rows 17a and 17b say. */
@@ -471,7 +472,8 @@ export function createBookingPayments({
     const cancelledAt = computeCancelTime(run.row, booking);
     await bookings.saveCancelTime(run.row, cancelledAt);
     if (booking.status === "rejected" || isInRefundTime(run.row, cancelledAt)) return startRefund(run);
-    return save(run, { state: "cancelled_kept" }, {});
+    // Its money is decided about: with a booking after it (row 10a), it must not wait for one more.
+    return save(run, { state: "cancelled_kept", movedTo: booking.rescheduledToUid }, {});
   }
 
   /**

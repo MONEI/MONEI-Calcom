@@ -4,7 +4,7 @@ import { hour, minute, useBookings } from "./bookingServer.ts";
 
 const day = 24 * hour;
 const server = useBookings();
-const { table, patchConnection, seedMerchant, sweepAfter, listLogs } = server;
+const { table, patchConnection, seedMerchant, sweepAfter, stopAfterWrite, listLogs } = server;
 
 type Merchant = Awaited<ReturnType<typeof seedMerchant>>;
 
@@ -694,6 +694,8 @@ describe("the host asks for another time: a new booking after a cancel", () => {
     expect(row).toMatchObject({ state: "confirmed" });
     expect(row).not.toHaveProperty("duePK");
     expect(row).not.toHaveProperty("checkPK");
+    // No alarm of its own for each old booking of the merchant.
+    expect(listLogs("critical")).toEqual(["needs_reconnect"]);
   });
 
   // The second charge must wait until we know that the first one cannot be used.
@@ -807,6 +809,49 @@ describe("a rescheduled booking that starts a chain of its own", () => {
 
     expect(await getBooking("bk1")).toMatchObject({ state: "cancelled_kept" });
     expect(listLogs("critical")).toEqual(["paid_booking_gone"]);
+  });
+
+  /** Every read of `uid` gets `answer`, and the ones of the other bookings work. */
+  function failReadsOf(uid: string, answer: number) {
+    server.calcom.interruptWith((step, id) => {
+      if (step === "read" && id === uid) server.calcom.failNext("read", answer);
+    });
+  }
+
+  // The outage is long enough to end the old row, but the 404 after it says nothing before its hour is over.
+  it("reports a paid booking once when the one after it is gone after an outage, 8 days after the start", async () => {
+    const { sendWebhook, getBooking } = await seedConfirmed();
+    vi.setSystemTime(Date.UTC(2027, 2, 9, 11));
+    await sweepAfter(0);
+    server.calcom.reschedule("bk1", "bk2", { start: "2027-04-01T10:00:00.000Z" });
+    failReadsOf("bk2", 503);
+    await sendWebhook("bk1");
+    for (const wait of [5, 10]) await sweepAfter(wait * minute);
+    server.calcom.interruptWith(undefined);
+    server.calcom.remove("bk2");
+
+    for (const wait of [20, 40]) await sweepAfter(wait * minute);
+    expect(await getBooking("bk1")).toHaveProperty("duePK");
+    await sweepAfter(hour);
+
+    expect(await getBooking("bk1")).not.toHaveProperty("duePK");
+    expect(listLogs("critical")).toEqual(["paid_booking_gone"]);
+  });
+
+  // The booker paid and waits for an answer, and nobody knows. Or an alarm for each scan that finds the new booking.
+  it("reports a paid booking once when Cal.com refuses to show the one after it, 8 days after the start", async () => {
+    await seedConfirmed();
+    vi.setSystemTime(Date.UTC(2027, 2, 9, 11));
+    await sweepAfter(0);
+    server.calcom.reschedule("bk1", "bk2", { start: "2027-04-01T10:00:00.000Z" });
+    failReadsOf("bk2", 403);
+
+    // All within the 3 hours after which a scan that is not complete has an alarm of its own.
+    for (const wait of [16, 20, 20, 21, 20, 20, 20, 21]) await sweepAfter(wait * minute);
+
+    // The row ended twice: the scan gave it work again.
+    expect(listLogs("warning").filter((event) => event === "booking_not_read")).toHaveLength(2);
+    expect(listLogs("critical")).toEqual(["booking_not_checked"]);
   });
 
   // The booker pays a second time because one read found nothing.
@@ -1059,6 +1104,20 @@ describe("a rescheduled booking of another event type or host", () => {
     expect(await merchant.getBooking("bk3")).toMatchObject({ state: "pending", chainId: "bk3", paymentId: "pay-3" });
     expect(server.calcom.listCalls("confirm")).toEqual(["bk1"]);
     expect(server.monei.listCalls("refund")).toEqual([]);
+  });
+
+  // The kept money still looks free for the next booking, and the row has no work left to correct that.
+  it("keeps the money and names the new booking in one write, when the Lambda stops right after it", async () => {
+    const { sendWebhook, getBooking } = await seedConfirmed();
+    vi.setSystemTime(Date.UTC(2027, 1, 28, 12));
+    server.calcom.reschedule("bk1", "bk2", otherType);
+
+    await stopAfterWrite(
+      () => sendWebhook("bk1"),
+      async () => (await getBooking("bk1"))?.state === "cancelled_kept",
+    );
+
+    expect(await getBooking("bk1")).toMatchObject({ state: "cancelled_kept", movedTo: "bk2" });
   });
 
   // The booker paid, and the merchant deletes the event type before we read the new booking.
