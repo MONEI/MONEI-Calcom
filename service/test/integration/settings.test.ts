@@ -264,6 +264,20 @@ describe("the bookings", () => {
     expect(booking).not.toHaveProperty("payUrl");
   });
 
+  // The page says "Cancelled and refunded", and the booker has no money back yet.
+  it("says that a refund is on its way until MONEI made it", async () => {
+    const { request, pay, sendWebhook, listBookings } = await pages();
+    await request("bk1");
+    await pay("pay-1");
+    server.calcom.setStatus("bk1", "rejected");
+    server.monei.failNext("refund", 503);
+    await sendWebhook("bk1", { isCancel: true });
+
+    expect(await listBookings()).toMatchObject([{ state: "cancelled_refunded", isRefunding: true, failedRefunds: [] }]);
+    await server.sweepAfter(5 * minute);
+    expect(await listBookings()).toMatchObject([{ state: "cancelled_refunded", isRefunding: false, failedRefunds: [] }]);
+  });
+
   // The money of a first attempt that came in late stays with the merchant, and nobody knows.
   it("names a failed refund of an attempt that another payment replaced, also on a moved booking", async () => {
     const { connectionId, request, visitRetry, pay, sendWebhook, listBookings } = await pages();
