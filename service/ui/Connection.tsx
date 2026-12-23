@@ -144,9 +144,10 @@ function DisconnectQuestion({
       <h3 id="disconnect-title">Disconnect MONEI from Cal.com?</h3>
       {!hasAccess && (
         <p className="problem">
-          We have no access to Cal.com, so we cannot put your event types back, answer waiting bookings or refund
-          cancelled ones. Sign in with Cal.com again first. Else you must do this yourself, and turn off “Requires
-          confirmation” for each event type.
+          We have no access to Cal.com, so we cannot put your event types back, answer waiting bookings or see new
+          cancels. Sign in with Cal.com again first. Else you must answer the bookings yourself, and turn off “Requires
+          confirmation” for each event type. Before you refund a cancelled booking, check your refund rule, and the
+          payment in the MONEI dashboard.
         </p>
       )}
       <ul>
@@ -243,9 +244,10 @@ export function DisconnectReport({ result }: { result?: DisconnectResult }) {
       {result?.needsReconnect && (
         <p>
           Change each one in Cal.com yourself: turn off “Requires confirmation”, and delete the MONEI line from the
-          description and the MONEI webhook. We also cannot confirm or decline your open bookings, or refund cancelled ones:
-          do this yourself. Or sign in with Cal.com again. This connects you again, so turn off each
-          event type here and then press Disconnect once more.
+          description and the MONEI webhook. We also cannot confirm or decline your open bookings, or see new cancels:
+          answer the open bookings yourself. Before you refund a cancelled one, check your refund rule, and the payment in
+          the MONEI dashboard. You can also sign in with Cal.com again. This connects you again, so turn off each event
+          type here and then press Disconnect once more.
         </p>
       )}
       <p>Do not revoke the MONEI API key before your last paid booking is over. We need it for refunds.</p>

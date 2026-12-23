@@ -191,6 +191,7 @@ No checkboxes. exec does not run it. Do it in a session with Aside, write each a
   - A connection in `needs_reconnect` cannot call Cal.com, so its slots stay held until the merchant signs in again. While it has open rows or an event type that is on, the alarm fires once a day.
   - A payment keeps the description that it was made with. After a move of an unpaid booking, the payment page shows the first date and pay-by time; the payment counts for the new booking.
   - When Cal.com does not show an earlier booking of a reschedule, or after more than 10 reschedules that no webhook told us, the walk cannot find its chain, so the new booking asks for its own payment. `critical` tells support when a paid booking of the same event type can be the lost one.
+  - A booking that is made in the few milliseconds between the time of a disconnect and its write can still ask for its payment. No money is lost.
   - The price is per event type. When a type offers several lengths, a move to another length of it keeps the payment and the price.
   - After a new sign-in, an event type that the disconnect did not reach is still on. The page shows it as on, and the merchant turns it off there.
   - A `confirmed_unpaid` booking that is rescheduled can wait for the merchant's answer in Cal.com. We do not answer for them, and the page says so.

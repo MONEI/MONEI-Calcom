@@ -61,7 +61,8 @@ function Dashboard({
         <div role="alert" className="note failed">
           <p>
             <strong>Our access to Cal.com has ended.</strong> Until you sign in again, we cannot confirm paid bookings,
-            decline unpaid ones or refund cancelled ones, and new bookings get no payment link.
+            decline unpaid ones or see new cancels, and new bookings get no payment link. Before you refund a cancelled
+            booking yourself, check your refund rule, and the payment in the MONEI dashboard.
           </p>
           <SignIn label="Sign in with Cal.com again" />
         </div>
