@@ -153,7 +153,7 @@ function DisconnectQuestion({
       <ul>
         <li>Event types: we put each one back as it was. New bookings are free, and MONEI does not ask for a payment.</li>
         <li>Bookings that wait for a payment: we confirm them when they are paid in time, and decline them when not. After a failed payment, the booker cannot try again. A booking that is confirmed already stays.</li>
-        <li>Paid bookings: they stay, and your refund rule still applies when one is cancelled.</li>
+        <li>Paid bookings: they stay, and your refund rule still applies when one is cancelled. The refund can then take up to a day.</li>
         <li>MONEI API key: do not revoke it before your last paid booking is over. We need it for refunds.</li>
       </ul>
       <div className="actions">
