@@ -99,6 +99,21 @@ it("gives back the policy and keeps the merchant's later text, with no price lin
   expect(await getRow()).toBeUndefined();
 });
 
+// The look for waiting bookings can take many seconds, and the merchant can save a new text meanwhile.
+it("keeps the text that the merchant writes while payments are turned off", async () => {
+  const { enable, disable, type } = await seedType();
+  await enable();
+  calcom.interruptWith((step) => {
+    if (step !== "patch") return;
+    calcom.interruptWith(undefined);
+    type.fields.description = `Bring your papers and an ID.\n\n${priceLine}`;
+  });
+
+  expect(await disable()).toBeUndefined();
+
+  expect(type.fields).toMatchObject({ confirmationPolicy: { disabled: true }, description: "Bring your papers and an ID." });
+});
+
 it("restores the first policy after a drift fix and a change of the settings", async () => {
   const original = {
     type: "time",

@@ -239,8 +239,10 @@ export function createEventTypeSetup({
         await calcom.patchEventType(eventTypeId, { confirmationPolicy: original });
       }
       await claims.claimWaiting({ connection, eventType: run.row }, calcom);
-      const description = removePriceLine(eventType.description);
-      if (description !== eventType.description) await calcom.patchEventType(eventTypeId, { description });
+      // The list takes time, and the merchant can have saved another text since the first read.
+      const current = (await findEventType(run)) ?? eventType;
+      const description = removePriceLine(current.description);
+      if (description !== current.description) await calcom.patchEventType(eventTypeId, { description });
       await deleteWebhooks(run, (await listOurWebhooks(run)).ours);
     }
     if (run.row.reason === undefined) return eventTypes.remove(run.row);
