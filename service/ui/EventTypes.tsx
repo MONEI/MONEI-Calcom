@@ -210,7 +210,7 @@ function EventTypeItem({
   async function turnOff() {
     await run(() => api.disableEventType(id), {
       doing: `Turning off payments for “${title}”…`,
-      done: `Payments are off for “${title}”. Bookings that you have already go on as before.`,
+      done: `Payments are off for “${title}”. Bookings that you have already go on as before. When one is cancelled, its refund can now take up to a day.`,
       after: onReload,
     });
     item.current?.focus();
