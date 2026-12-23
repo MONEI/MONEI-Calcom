@@ -38,8 +38,8 @@ export type EventTypeList = { calcom: "ok" | "needs_reconnect" | "unavailable"; 
 export type BookingView = {
   uid: string;
   title: string;
-  /** All times are epoch ms. Absent for a moment after a reschedule. */
-  start?: number;
+  /** All times are epoch ms. */
+  start: number;
   amount: number;
   currency: string;
   state: Exclude<BookingState, "moved">;

@@ -61,10 +61,10 @@ export function useBookings() {
     await setEventType(changes);
 
     /** Its drift check is out of the way: these tests have no event type in Cal.com. */
-    async function setEventType(fields: Partial<EventTypeFields>) {
-      const previous = await eventTypes.get(connectionId, eventTypeId);
+    async function setEventType(fields: Partial<EventTypeFields>, id = eventTypeId) {
+      const previous = await eventTypes.get(connectionId, id);
       const row = { ...eventTypeFields, ...fields };
-      await eventTypes.save({ connectionId, eventTypeId }, previous, row, { workAt: testStart + 9_000 * hour });
+      await eventTypes.save({ connectionId, eventTypeId: id }, previous, row, { workAt: testStart + 9_000 * hour });
     }
     function add(uid: string, fields: Record<string, unknown> = {}) {
       return state.calcom.add(uid, { hostId: calcomUserId, eventTypeId, ...fields });

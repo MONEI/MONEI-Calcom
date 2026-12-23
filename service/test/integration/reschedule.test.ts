@@ -593,7 +593,7 @@ describe("the host asks for another time: a new booking after a cancel", () => {
     interruptFirstRead(fail);
 
     await sendWebhook("bk2");
-    expect(await getBooking("bk2")).toMatchObject({ state: "confirmed" });
+    expect(await getBooking("bk2")).toBeUndefined();
     for (const wait of [5, 10, 20, 40, 60]) await sweepAfter(wait * minute);
     server.calcom.endOutages();
     await sweepAfter(hour);
@@ -603,7 +603,7 @@ describe("the host asks for another time: a new booking after a cancel", () => {
     expectOneCharge();
   });
 
-  // The same for a move before the old start: the row must wait for the merchant longer than a week.
+  // The same after the row of the old booking has ended: only the scan knows the new one.
   it("confirms the new booking when the merchant signs in again 8 days after the old start", async () => {
     const { connectionId, sendWebhook, getBooking } = await seedKept();
     server.calcom.reschedule("bk1", "bk2", { start: "2027-04-01T10:00:00.000Z" });
@@ -612,7 +612,7 @@ describe("the host asks for another time: a new booking after a cancel", () => {
       return patchConnection(connectionId, { status: "needs_reconnect" });
     });
     await sendWebhook("bk2");
-    expect(await getBooking("bk2")).toMatchObject({ state: "confirmed" });
+    expect(await getBooking("bk2")).toBeUndefined();
 
     vi.setSystemTime(Date.UTC(2027, 2, 9, 11));
     for (const wait of [0, 60]) await sweepAfter(wait * minute);
@@ -790,8 +790,23 @@ describe("a rescheduled booking that starts a chain of its own", () => {
     await sweepAfter(day);
     await sweepAfter(day);
 
-    // The old chain moved to the booking that is gone, and is reported there.
+    // The old chain cannot go on to the booking that is gone.
     expect(listLogs("critical")).toEqual(["booker_may_pay_twice", "paid_booking_gone"]);
+  });
+
+  // The booker paid, has no booking, and nobody knows.
+  it("reports a kept payment once when the booking that came after it is gone", async () => {
+    const { sendWebhook, getBooking } = await seedKept();
+    server.calcom.reschedule("bk1", "bk2", { start: "2027-04-01T10:00:00.000Z" });
+    server.calcom.remove("bk2");
+
+    await sendWebhook("bk1");
+    await sweepAfter(hour);
+    await sweepAfter(hour);
+    await sendWebhook("bk1");
+
+    expect(await getBooking("bk1")).toMatchObject({ state: "cancelled_kept" });
+    expect(listLogs("critical")).toEqual(["paid_booking_gone"]);
   });
 
   // The booker pays a second time because one read found nothing.
@@ -817,9 +832,10 @@ describe("a rescheduled booking that starts a chain of its own", () => {
     const { sendWebhook, getBooking } = await seedConfirmed();
     await sweepAfter(0);
     server.calcom.reschedule("bk1", "bk2");
+    await sendWebhook("bk2");
     server.calcom.reschedule("bk2", "bk3");
     server.calcom.remove("bk2");
-    await sendWebhook("bk1");
+    await sendWebhook("bk2");
     expect(await getBooking("bk1")).toMatchObject({ state: "moved", movedTo: "bk2" });
 
     for (const wait of [5, 10, 20, 40, 5]) await sweepAfter(wait * minute);
@@ -939,5 +955,140 @@ describe("a rescheduled booking that starts a chain of its own", () => {
     await sweepAfter(day);
     expect(await getBooking("bk11")).toMatchObject({ state: "cancelled_refunded", chainId: "bk1" });
     expect(server.monei.get("pay-1").status).toBe("REFUNDED");
+  });
+});
+
+describe("a rescheduled booking of another event type or host", () => {
+  const later = "2027-04-01T10:00:00.000Z";
+  const otherType = { start: later, eventType: { id: 102 } };
+
+  /** Event type 102 costs 90 EUR. */
+  function addOtherType({ setEventType }: Merchant) {
+    return setEventType({ title: "Long consultation", amount: 9000 }, 102);
+  }
+
+  // The new booking has no payment of its own, or the first one is refunded against its rule.
+  it.each<[string, number, string, string[]]>([
+    ["refunds a booking that was moved in time", Date.UTC(2027, 1, 28, 9), "cancelled_refunded", ["pay-1"]],
+    ["keeps the money of a booking that was moved too late", Date.UTC(2027, 1, 28, 12), "cancelled_kept", []],
+  ])("%s, and asks for a payment of the new one", async (_case, movedAt, state, refunds) => {
+    const merchant = await seedConfirmed();
+    await addOtherType(merchant);
+    vi.setSystemTime(movedAt);
+    server.calcom.reschedule("bk1", "bk2", otherType);
+
+    await merchant.sendWebhook("bk2");
+    await sweepAfter(0);
+
+    expect(await merchant.getBooking("bk1")).toMatchObject({ state, paymentId: "pay-1" });
+    expect(await merchant.getBooking("bk1")).not.toHaveProperty("duePK");
+    expect(server.monei.listCalls("refund")).toEqual(refunds);
+    expect(await merchant.getBooking("bk2")).toMatchObject({ state: "pending", chainId: "bk2", paymentId: "pay-2" });
+    expect(server.monei.getBodies("create").at(-1)).toMatchObject({ orderId: "bk2", amount: 9000 });
+    expect(server.monei.listCalls("link")).toEqual(["pay-1", "pay-2"]);
+    expect(server.calcom.listCalls("confirm")).toEqual(["bk1"]);
+    await merchant.pay("pay-2");
+    expect(await merchant.getBooking("bk2")).toMatchObject({ state: "confirmed" });
+    expect(listLogs("critical")).toEqual([]);
+  });
+
+  // We answer a booking for the merchant that has nothing to do with us.
+  it.each<[string, Parameters<typeof server.calcom.reschedule>[2]]>([
+    ["of a type without payments", { eventType: { id: 103 } }],
+    ["with another host", { hosts: [{ id: 999 }] }],
+    ["without a type, while Cal.com still shows the type of the first one", { eventType: null }],
+  ])("refunds a booking moved in time to one %s, and leaves that one alone", async (_case, fields) => {
+    const { getBooking } = await seedConfirmed();
+    server.calcom.reschedule("bk1", "bk2", { start: later, ...fields });
+
+    await sweepAfter(day);
+
+    expect(await getBooking("bk1")).toMatchObject({ state: "cancelled_refunded" });
+    expect(server.monei.get("pay-1").status).toBe("REFUNDED");
+    expect(await getBooking("bk2")).toBeUndefined();
+    expect(server.calcom.listCalls("confirm")).toEqual(["bk1"]);
+    expect(server.calcom.listCalls("decline")).toEqual([]);
+    expect(server.monei.listCalls("create")).toEqual(["pay-1"]);
+    expect(listLogs("critical")).toEqual([]);
+  });
+
+  // The link of the first booking still works for the new one, or its late money stays with the merchant.
+  it("ends an unpaid booking with its payment, and gives money back that comes late", async () => {
+    const merchant = await seedMerchant();
+    await addOtherType(merchant);
+    await merchant.request("bk1");
+    server.calcom.reschedule("bk1", "bk2", otherType);
+
+    await merchant.sendWebhook("bk2");
+    await sweepAfter(0);
+
+    expect(await merchant.getBooking("bk1")).toMatchObject({ state: "closed_unpaid" });
+    expect(server.monei.get("pay-1").status).toBe("CANCELED");
+    await merchant.pay("pay-1");
+    expect(server.monei.get("pay-1").status).toBe("REFUNDED");
+    expect(await merchant.getBooking("bk2")).toMatchObject({ state: "pending", chainId: "bk2", paymentId: "pay-2" });
+    expect(server.calcom.listCalls("confirm")).toEqual([]);
+  });
+
+  // A slot held with no link, for as long as the first booking goes on.
+  it("gives a booking of another type its own link at once when the first one is still accepted", async () => {
+    const merchant = await seedConfirmed();
+    await addOtherType(merchant);
+
+    await merchant.request("bk2", { eventType: { id: 102 }, rescheduledFromUid: "bk1" });
+    await sweepAfter(0);
+
+    expect(await merchant.getBooking("bk1")).toMatchObject({ state: "confirmed", paymentId: "pay-1" });
+    expect(await merchant.getBooking("bk2")).toMatchObject({ state: "pending", chainId: "bk2", paymentId: "pay-2" });
+    expect(server.monei.listCalls("refund")).toEqual([]);
+  });
+
+  // A slot held with no link: the first booking still looks as if it could take the next one.
+  it("gives each booking after a kept one its own link when the first of them is of another type", async () => {
+    const merchant = await seedKept();
+    await addOtherType(merchant);
+    server.calcom.reschedule("bk1", "bk2", otherType);
+    await merchant.sendWebhook("bk2");
+    await sweepAfter(0);
+    server.calcom.reschedule("bk1", "bk3", { start: later, toUid: "bk2" });
+
+    await merchant.sendWebhook("bk3");
+
+    expect(await merchant.getBooking("bk1")).toMatchObject({ state: "cancelled_kept" });
+    expect(await merchant.getBooking("bk2")).toMatchObject({ state: "pending", chainId: "bk2", paymentId: "pay-2" });
+    expect(await merchant.getBooking("bk3")).toMatchObject({ state: "pending", chainId: "bk3", paymentId: "pay-3" });
+    expect(server.calcom.listCalls("confirm")).toEqual(["bk1"]);
+    expect(server.monei.listCalls("refund")).toEqual([]);
+  });
+
+  // The booker paid, and the merchant deletes the event type before we read the new booking.
+  it("confirms the new booking with the same payment when Cal.com shows the type of neither", async () => {
+    const { sendWebhook, getBooking } = await seedConfirmed();
+    server.calcom.reschedule("bk1", "bk2", { eventType: null });
+    server.calcom.setStatus("bk1", "cancelled", { eventType: null });
+
+    await sendWebhook("bk2");
+
+    expect(await getBooking("bk2")).toMatchObject({ state: "confirmed", chainId: "bk1", paymentId: "pay-1" });
+    expect(listLogs("warning")).toEqual(["reschedule_type_unknown"]);
+    expectOneCharge();
+  });
+
+  // An unpaid row holds up the purge for good.
+  it("ends an unpaid booking when Cal.com refuses to show the new one until a week after the start", async () => {
+    const { request, sendWebhook, getBooking } = await seedMerchant();
+    await request("bk1");
+    server.calcom.reschedule("bk1", "bk2");
+    server.calcom.interruptWith((step, uid) => {
+      if (step === "read" && uid === "bk2") server.calcom.failNext("read", 403);
+    });
+    await sendWebhook("bk1");
+    vi.setSystemTime(Date.UTC(2027, 2, 8, 11));
+
+    await sweepAfter(0);
+
+    const row = await getBooking("bk1");
+    expect(row).toMatchObject({ state: "closed_unpaid" });
+    expect(row).not.toHaveProperty("duePK");
   });
 });

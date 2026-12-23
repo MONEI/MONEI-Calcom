@@ -116,12 +116,16 @@ export function mockCalcomBookings() {
     /**
      * As Cal.com did it on a real account: the old booking is cancelled, and both get a link to the other.
      * The new one waits for a confirmation when the booker moved it, and is accepted when the host did.
+     * `toUid`: the booking that the old one names as its successor.
      */
-    /** `toUid`: the booking that the old one names as its successor. */
     reschedule(
       uid: string,
       newUid: string,
-      { by = "booker", toUid = newUid, ...fields }: { by?: "booker" | "host"; toUid?: string; start?: string } = {},
+      {
+        by = "booker",
+        toUid = newUid,
+        ...fields
+      }: { by?: "booker" | "host"; toUid?: string } & Partial<Pick<StoredBooking, "start" | "eventType" | "hosts">> = {},
     ) {
       const booking = get(uid);
       bookings.set(newUid, {

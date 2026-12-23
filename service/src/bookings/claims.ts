@@ -10,8 +10,7 @@ import type { Env } from "../env.ts";
 import { logFailure } from "../failures.ts";
 import { log } from "../log.ts";
 import { isGone } from "../missing.ts";
-import { computeTerms, isWaiting } from "./decide.ts";
-import { isEnded } from "./states.ts";
+import { canMoveOn, computeTerms, coversBooking, isWaiting } from "./decide.ts";
 
 const MINUTE_MS = 60_000;
 
@@ -74,12 +73,12 @@ export function createClaims({
   }
 
   /**
-   * Walks a rescheduled booking back to the nearest earlier one that has a row. `nextUid`: the booking
+   * Walks a rescheduled booking back to the nearest earlier one that has a row. `next`: the booking
    * that came right after that one. "lost": one of them is gone or Cal.com refuses to show it, or there are
    * too many, so an earlier one can still have a row.
    */
   async function findEarlierRow(connectionId: string, booking: CalcomBooking, calcom: CalcomClient) {
-    let nextUid = booking.uid;
+    let next = booking;
     let earlierUid = booking.rescheduledFromUid;
     for (let step = 1; earlierUid !== undefined; step += 1) {
       if (step > MAX_WALK_STEPS) {
@@ -88,7 +87,7 @@ export function createClaims({
       }
       const row = await bookings.get(connectionId, earlierUid);
       // The chain of a booking that is gone moves no more.
-      if (row) return isGone(row.missing?.[earlierUid] ?? Infinity) ? "lost" : { row, nextUid };
+      if (row) return isGone(row.missing?.[earlierUid] ?? Infinity) ? "lost" : { row, next };
       let earlier: CalcomBooking;
       try {
         earlier = await calcom.getBooking(earlierUid);
@@ -97,7 +96,7 @@ export function createClaims({
         if (!isCalcomRefusal(error) || (isCalcomNotFound(error) && !isGone(booking.createdAt))) throw error;
         return "lost";
       }
-      nextUid = earlierUid;
+      next = earlier;
       earlierUid = earlier.rescheduledFromUid;
     }
     return undefined;
@@ -105,7 +104,8 @@ export function createClaims({
 
   /**
    * Finds the work of a booking without a row. A rescheduled one belongs to the chain of the booking
-   * before it, which is made due and moves under its own lock. Else it starts a chain (rows 1 and 2).
+   * before it, which is made due and moves under its own lock. Else it starts a chain (rows 1 and 2), also
+   * when the payment before it does not cover it: then the earlier row is due as well, and ends.
    * `dueUid`: the row that is due now. `isLeft`: the booking is of one of our chains and has no row yet, so
    * the caller must look at it again. Neither for a booking that has a row or is not ours.
    *
@@ -123,15 +123,15 @@ export function createClaims({
 
     const found = await findEarlierRow(connectionId, booking, calcom);
     if (found && found !== "lost") {
-      const { row, nextUid } = found;
-      if (!isEnded(row.state) && row.movedTo === undefined) {
-        // Never a new chain here, also when the row changed since: the booker would pay twice.
+      const { row, next } = found;
+      if (canMoveOn(row)) {
         const marked = await bookings.markDue(connectionId, row.uid);
+        // Never a new chain here, also when the row changed since: the booker would pay twice.
         // The chain can also move to another booking that came after this one.
-        return { dueUid: marked === "written" ? row.uid : undefined, isLeft: true };
+        if (coversBooking(row, next, connection)) return { dueUid: marked === "written" ? row.uid : undefined, isLeft: true };
       }
       // Another worker moves the chain along at this moment.
-      if (row.state === "moved" && row.movedTo === nextUid) return { isLeft: true };
+      if (row.state === "moved" && row.movedTo === next.uid) return { isLeft: true };
     }
 
     const fields = buildFields(connection, booking, eventType ?? (await findEnabledType(connection, booking)));

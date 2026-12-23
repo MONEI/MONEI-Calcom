@@ -49,7 +49,7 @@ function listProblems(booking: BookingView, mode?: Mode) {
     const advice = payUrl === undefined ? "" : " You can also send the payment page to the booker yourself.";
     problems.push(`The booker did not get the payment link.${reason}${testHint} We try again until the time to pay is over.${advice}`);
   }
-  if (state === "confirmed_unpaid" && (start === undefined || start > Date.now())) {
+  if (state === "confirmed_unpaid" && start > Date.now()) {
     problems.push("This booking was confirmed or moved before it was paid, so we keep it. Send the booker a payment link from your MONEI dashboard, or cancel the booking in Cal.com. This page does not show that payment, and your refund rule does not apply to it. After a reschedule, Cal.com can ask you to confirm the new time.");
   }
   return problems;
@@ -74,7 +74,7 @@ function BookingItem({ booking, problems }: { booking: BookingView; problems: st
         <div className="about">
           <p className="name">
             <strong>{title}</strong>
-            {start !== undefined && <span>{formatTime(start)}</span>}
+            <span>{formatTime(start)}</span>
             <span>{formatAmount(amount, currency)}</span>
           </p>
           <p>

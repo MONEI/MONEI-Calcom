@@ -167,7 +167,7 @@ No checkboxes. exec does not run it. Do it in a session with Aside, write each a
   - Our text in the mail is only the event type title, the start and the pay-by time. Never the booker's name, notes or the booking title. MONEI's template adds the booker's email address, the order id, the amount and the date.
   - Limits per connection and UTC day: 100 links, and 5 per address. Over a limit, a new booking is declined at once and no mail is sent. In test mode there is no address limit, because MONEI mails only the account admin.
 - **The webhook is only a trigger.** Every decision comes from `GET /v2/bookings/{uid}` with the merchant's token. We never act on payload fields.
-- **A reschedule keeps one payment (approved: support it).** Each booking row belongs to a chain (`chainId` = the uid of the first booking). A reschedule moves the chain to the new uid: no new charge, no refund. The refund cutoff and the unpaid deadline belong to the chain, so a reschedule never extends them.
+- **A reschedule keeps one payment (approved: support it).** Each booking row belongs to a chain (`chainId` = the uid of the first booking). A reschedule moves the chain to the new uid: no new charge, no refund. A payment covers only bookings of the same event type and host: when the new booking is of another one, the old one ends by its own refund rule, and the new one is treated like every new booking. The refund cutoff and the unpaid deadline belong to the chain, so a reschedule never extends them.
 - **Snapshots (approved):** on creation, each booking row copies the price, the currency and the refund cutoff from `ET#`. Later edits, or turning MONEI off, never change what a booker paid under.
 - **Refunds are per payment**, on the `PAY#` row: a full refund of what remains, idempotent and crash-safe. Any `SUCCEEDED` payment that is not the chain's current payment is refunded (double payments, late successes).
 - **The connector sets up each event type:**
@@ -191,6 +191,7 @@ No checkboxes. exec does not run it. Do it in a session with Aside, write each a
   - A connection in `needs_reconnect` cannot call Cal.com, so its slots stay held until the merchant signs in again. While it has open rows or an event type that is on, the alarm fires once a day.
   - A payment keeps the description that it was made with. After a move of an unpaid booking, the payment page shows the first date and pay-by time; the payment counts for the new booking.
   - When Cal.com does not show an earlier booking of a reschedule, or after more than 10 reschedules that no webhook told us, the walk cannot find its chain, so the new booking asks for its own payment. `critical` tells support when a paid booking of the same event type can be the lost one.
+  - The price is per event type. When a type offers several lengths, a move to another length of it keeps the payment and the price.
   - After a new sign-in, an event type that the disconnect did not reach is still on. The page shows it as on, and the merchant turns it off there.
   - A `confirmed_unpaid` booking that is rescheduled can wait for the merchant's answer in Cal.com. We do not answer for them, and the page says so.
   - A webhook for a booking that Cal.com refuses to show us is answered with an error, so it comes up to 4 times. Each delivery only reads again.
@@ -275,8 +276,8 @@ No checkboxes. exec does not run it. Do it in a session with Aside, write each a
 - **On `"held"`** (the lock never waits, as Holded):
   - **A uid with no row** (a webhook, the scan):
     1. Read the booking. With `rescheduledFromUid`, walk it back until a `BK#` of this connection is found (at most 10 steps). When one of them has a row but is gone, when Cal.com refuses to show one, or after 10 steps, the walk ends there. A 404 of one without a row ends it only when the booking that we handle is 1 hour old; before that it is a failed read, and the webhook or the scan comes again. After a walk that ended like this, the new chain logs `booker_may_pay_twice` when the connection has a paid booking of the same event type that did not move.
-    2. Row found and not `closed_unpaid` or `cancelled_refunded`: mark it `due` now, unlocked. `cancelled_kept` is marked too: this is how a "Request reschedule" keeps its payment. Then try its chain lock and do the move; when held, the sweep does it. When the new uid still has no row after that move, it is handled once more (step 3).
-    3. No row found, an ended chain (`closed_unpaid`, `cancelled_refunded`), or a `moved` row whose `movedTo` is another uid (a second rebook from one old booking): row 1 or 2, as one conditional create, `due` now. Then try the lock and send the link; when held, or past the time budget, the sweep sends it.
+    2. Row found, not `closed_unpaid` or `cancelled_refunded`, and with no `movedTo`: mark it `due` now, unlocked. `cancelled_kept` is marked too: this is how a "Request reschedule" keeps its payment. When its payment does not cover the booking that came right after it (Reschedule notes), go on with step 3 at once: the found row ends in its own run. Else try its chain lock and do the move; when held, the sweep does it. When the new uid still has no row after that move, it is handled once more (step 3).
+    3. No row found, a row whose payment does not cover the next booking, an ended chain (`closed_unpaid`, `cancelled_refunded`), or a `moved` row whose `movedTo` is another uid (a second rebook from one old booking): row 1 or 2, as one conditional create, `due` now. Then try the lock and send the link; when held, or past the time budget, the sweep sends it.
   - **MONEI callback:** first an unlocked write puts the `PAY#` in `due` now, on the condition that `refund` is absent. Then it tries the lock. When the lock is held, it answers 200, and the sweep finishes the work within 5 minutes.
   - **Cal.com webhook:**
     - First an unlocked write puts the `BK#` in `due` now, on the condition that the state is not terminal. A uid with no row is handled as above. For a `BOOKING_CANCELLED`/`BOOKING_REJECTED` trigger (the trigger is in the signed body) it also sets `webhookAt` when absent. Then it tries the lock. When a cancel found no row to mark, it marks once more after the claim, with the time of its arrival: the row can be there since a moment ago.
@@ -321,6 +322,7 @@ No checkboxes. exec does not run it. Do it in a session with Aside, write each a
 | 8 | `paid` or `confirmed` | booking `pending` | confirm, then read again in the normal read order: `rescheduledToUid` → row 10 under the same lock; `accepted` → stays `confirmed`; `cancelled`/`rejected` → from `paid` row 11, from `confirmed` (a moved booking) rows 12-14, with `critical` | `confirmed` (check) |
 | 9 | `paid` | booking `accepted` | no confirm call | `confirmed` (check) |
 | 10 | `paid`/`confirmed`/`cancelled_kept` | booking `rescheduledToUid`; from `confirmed` only when the merchant did not refund the payment in MONEI (else the old row ends `cancelled_refunded` with `movedTo`, and the new uid follows row 1); from `cancelled_kept` only when the payment is still paid and `PAY#.moneiAccountId` and `mode` are the connection's (else the old row stays and the new uid follows row 1) | create the new uid's row in the same state (`confirmed` from `cancelled_kept`, with `isConfirmOwed`), with `paymentId` and the snapshots, due now; move `PAY#.uid` | `moved` |
+| 10a | `pending`/`paid`/`confirmed`/`confirmed_unpaid`/`cancelled_kept` | booking `rescheduledToUid`, and the new booking is of another event type or host | the old booking ends as a cancelled one: rows 5, 11, 13, 14 or 17, with the same cancel time. The new uid follows row 1 or 2 when it is claimed | as in that row; `cancelled_kept` gets `movedTo` |
 | 11 | `paid` | booking `cancelled`/`rejected` | `PAY#` → `refunding` | `cancelled_refunded` |
 | 12 | `confirmed` | booking `rejected` (only the host can do that) | `PAY#` → `refunding` | `cancelled_refunded` |
 | 13 | `confirmed` | booking `cancelled`, `cancelledAt` <= `refundCutoffAt` | `PAY#` → `refunding` | `cancelled_refunded` |
@@ -328,10 +330,10 @@ No checkboxes. exec does not run it. Do it in a session with Aside, write each a
 | 15 | `confirmed_unpaid` | current payment `SUCCEEDED` | — | `paid` (due now), then row 9 or 11: money that comes after a cancel goes back |
 | 16 | `confirmed_unpaid` | booking `rescheduledToUid`, payment not `SUCCEEDED` | create the new uid's row `confirmed_unpaid` (never declined) with the same `paymentId`; move `PAY#.uid` | `moved` |
 | 17 | `confirmed_unpaid` | booking `cancelled`/`rejected`, payment not `SUCCEEDED` | cancel the `PENDING` payment | `closed_unpaid` |
-| 17a | `confirmed` | the booking is gone | log `paid_booking_gone` once. With a recorded cancel (`cancelledAt`, else `webhookAt`) <= `refundCutoffAt`: `PAY#` → `refunding`. Else keep the row in `check` until its `start` (without a `start`, no work is left): the booking can come back | `cancelled_refunded`, else same |
-| 17b | `pending`/`paid`/`confirmed_unpaid` | the booking is gone | as if it was cancelled (row 5, 11 or 17). For a paid one also log `paid_booking_gone`. The payment link stays valid until then: money that comes in goes back | `closed_unpaid` or `cancelled_refunded` |
+| 17a | `confirmed` | the booking is gone, or the one in its `rescheduledToUid` (then also `cancelled_kept`) | log `paid_booking_gone` once. With a recorded cancel (`cancelledAt`, else `webhookAt`) <= `refundCutoffAt`: `PAY#` → `refunding`. Else keep the row in `check` until its `start`: the booking can come back | `cancelled_refunded`, else same |
+| 17b | `pending`/`paid`/`confirmed_unpaid` | the booking is gone, or the one in its `rescheduledToUid` | as if it was cancelled (row 5, 11 or 17). For a paid one also log `paid_booking_gone`. The payment link stays valid until then: money that comes in goes back | `closed_unpaid` or `cancelled_refunded` |
 | 18 | `confirmed`/`confirmed_unpaid` | first read after `start`, booking unchanged | leave `check`. With an unseen cancel, one more read first | same |
-| 18a | any but `paid`, or `confirmed` with a recorded cancel or `isConfirmOwed` | 7 days after `start` (after the move, while `start` is absent), and Cal.com still does not let us read the booking (`needs_reconnect`, or a refusal or an outage for 1 hour), and it is not missing for less than 1 hour | `pending`: cancel the `PENDING` payment, as row 5. The unpaid payment gets its last read. The others stay in `due`: only a person can tell whether the booking took place, or whether the cancel is owed a refund | `pending` → `closed_unpaid`, else same; no work left |
+| 18a | any but `paid`, or `confirmed` with a recorded cancel or `isConfirmOwed` | 7 days after `start`, and Cal.com still does not let us read the booking, or the one in its `rescheduledToUid` (`needs_reconnect`, or a refusal or an outage for 1 hour), and it is not missing for less than 1 hour | `pending`: cancel the `PENDING` payment, as row 5. The unpaid payment gets its last read. The others stay in `due`: only a person can tell whether the booking took place, or whether the cancel is owed a refund | `pending` → `closed_unpaid`, else same; no work left |
 | 19 | any | a `PAY#` in `due` whose payment is `SUCCEEDED` and is not the live row's current payment (the chain ended, or a replaced payment) | `PAY#` → `refunding`. Exception: on a `pending` row, cancel the current payment; when it was not paid, the late one becomes the current payment and the row `paid` | same, or `paid` |
 | 20 | `confirmed`/`cancelled_kept`/`cancelled_refunded` | the current payment `SUCCEEDED` again | `PAY#` leaves `due`, no refund | same |
 | 21 | any | a `PAY#` in `due` whose payment is `FAILED`, `CANCELED` or `EXPIRED` | `PAY#` leaves `due` and gets its last read in `check`, 1 hour later; when still unpaid then, it leaves `check` | same |
@@ -341,6 +343,11 @@ No checkboxes. exec does not run it. Do it in a session with Aside, write each a
 | 24 | `pending` | no payment yet, and row 23 finds a mail limit reached | decline with the reason, then read back; no payment, no mail | `rejected`/`cancelled` → `closed_unpaid`; `accepted` → `confirmed_unpaid` |
 
 **Reschedule notes:**
+- **A payment covers only bookings of the same event type and host** (`coversBooking`, the one rule for "does this chain go on to that booking?"). The lock holder checks it on the new booking, which it reads before each move (rows 4, 10 and 16). A claim checks it on the booking that came right after the row that the walk found. When the new booking is of another event type or host:
+  - The old booking ends by row 10a. When the new one is ours, it gets its own payment, by the terms of its own event type. When it is not ours, we do nothing for it.
+  - A `cancelled_kept` row gets `movedTo`, so a later booking after the same one starts a chain of its own too.
+- **No event type id:** Cal.com gives none for a booking of a deleted event type. While it still shows the event type of the old booking, the new one is of another. When it shows neither, the chain moves on: the booker paid, and nothing says that the event type changed. Both cases log the warning `reschedule_type_unknown`.
+- **The new booking cannot be read:** the chain does not move. The old row waits like after each failed read, and ends by row 17a or 17b when the new booking is gone, or by row 18a.
 - **New uid seen first:** the walk above finds the old row, and the move (rows 4, 10, 16) runs under its chain lock. Then the new row continues.
 - **Host reschedule:** the new booking is `accepted` at once. Cal.com sends only `BOOKING_RESCHEDULED`, on the new uid, so the walk finds the old row. If that webhook is lost, the `check` read of the old row finds `rescheduledToUid`. The new row then follows row 8 or 9. A `pending`, unpaid chain moves by row 4 and then follows row 3 or 7.
 - **"Request reschedule" by the host:** the old booking reads as a plain cancel, so rows 13 and 14 apply first.
@@ -752,10 +759,10 @@ It must reach production before the first live `calcom` key exists.
 - Modify: `service/src/bookings/bookingPayments.ts`, `service/src/bookings/decide.ts`, `service/src/db/bookings.ts`, `service/src/db/payments.ts`, `service/test/integration/calcomBookings.ts`
 - Create: `service/test/integration/reschedule.test.ts`
 
-- [x] add rows 4, 10 and 16 and the walk back along `rescheduledFromUid` (Technical Details). Every move takes the chain lock. It writes the old row `moved` with `movedTo`, creates the new row and moves `PAY#.uid` in one transaction through the multi-row `commitWork` of Task 12, conditional on the old state. Only after that does it call Cal.com for the new uid
+- [x] add rows 4, 10 and 16 and the walk back along `rescheduledFromUid` (Technical Details). Every move takes the chain lock. It writes the old row `moved` with `movedTo`, creates the new row and moves `PAY#.uid` in one transaction through the multi-row `commitWork` of Task 12, conditional on the old state. Only after that does it confirm the new uid
 - [x] the callback check follows the chain (`PAY#.chainId`): the payment's `orderId` must be a booking whose row has the same `chainId`
 - [x] as built:
-  - the new row gets the old `start` in the move, and the first read of the new booking stores the new `start`, deadline and cutoff (`computeTerms`). A read that fails leaves the row due with the old terms
+  - the lock holder reads the new booking before the move, so the new row has its `start`, deadline and cutoff (`computeTerms`) from the beginning
   - under the lock, `bookings.findLive` follows `movedTo`: a webhook, a callback or a pay visit that waited, or that has an old uid, works on the live row
   - `claimBooking` has the walk for the webhook, the scan and `restore`. A kept payment that cannot be used writes `movedTo` on the `cancelled_kept` row and the new chain's row in one transaction
   - when the new uid already has a chain of its own (the walk stopped), the money of the old chain goes back, whatever the refund rule says: the booker pays for the new one
@@ -778,6 +785,7 @@ It must reach production before the first live `calcom` key exists.
   - [x] a row moved as `confirmed` whose confirm keeps failing with 5xx is retried by the back-off, and logs `critical` once after 1 hour. Bug caught: a paid booking left unconfirmed with nobody told
   - [x] a new booking from a `closed_unpaid` chain starts a new chain. Bug caught: a rebooking that never gets a link
   - [x] row 16: a `confirmed_unpaid` booking rescheduled is never declined, and a late `SUCCEEDED` of its payment ends `confirmed` on the new uid with no refund. Bug caught: a booking the host accepted cancelled by us
+  - [x] row 10a: a paid booking rescheduled to one of another event type is refunded in time and kept after the cutoff, and the new booking gets its own payment, at its own price. The same for an unpaid one, whose late money goes back, and for a rebook after a kept payment. A new booking of a type without payments or with another host is left alone. Bug caught: a booking confirmed with a payment that does not cover it, or one that is not ours declined
   - [x] a late `SUCCEEDED` after two moves reaches the live row and is not refunded. Bug caught: a paid, moved booking refunded
 - [x] run the tests
 
@@ -895,7 +903,7 @@ As built:
   - the mail limits; in test mode the link reaches only the MONEI account admin
   - Cal.com's "request" email
   - do not confirm unpaid bookings by hand
-  - a reschedule keeps the payment and the first refund cutoff
+  - a reschedule keeps the payment and the first refund cutoff, when the new booking is of the same event type. Else the first booking counts as cancelled, and the new one needs its own payment
   - late payments are refunded
   - disconnect restores the event types
   - a cancel by the host follows the same refund rule; to refund in full, use the MONEI dashboard

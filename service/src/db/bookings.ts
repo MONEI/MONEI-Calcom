@@ -76,7 +76,6 @@ export function computePaymentChanges(
 
 /** What a move leaves behind: it is about the old booking. `buildPut` gives the new row its keys and counters. */
 const notMoved = {
-  start: undefined,
   cancelledAt: undefined,
   webhookAt: undefined,
   unseenCancelAt: undefined,
@@ -104,8 +103,7 @@ export function createBookings(table: AppTable, connections: Connections) {
       SK: string().key(),
       chainId: string(),
       eventTypeId: number(),
-      /** Absent after a move, until the first read of the new booking. */
-      start: number().optional(),
+      start: number(),
       title: string(),
       amount: number(),
       currency: string(),
@@ -123,7 +121,7 @@ export function createBookings(table: AppTable, connections: Connections) {
       linkError: string().optional(),
       /**
        * The uid of the booking that came after this one. The chain went there when the state is
-       * `moved`; on `cancelled_kept`, that booking has a chain and a payment of its own.
+       * `moved`. On `cancelled_kept` it did not: that booking has a chain and a payment of its own, or is not ours.
        */
       movedTo: string().optional(),
       /** On a `confirmed` row that a move made: no read showed the new booking as accepted yet. */
@@ -155,8 +153,7 @@ export function createBookings(table: AppTable, connections: Connections) {
   function buildPut(
     connectionId: string,
     uid: string,
-    fields: Omit<BookingFields, "start"> & {
-      start?: number;
+    fields: BookingFields & {
       state: BookingState;
       isConfirmOwed?: boolean;
       paymentId?: string;
@@ -268,13 +265,24 @@ export function createBookings(table: AppTable, connections: Connections) {
      */
     buildSave,
     /**
-     * Moves the chain of `row` to the booking `uid`: its new row has `state` and every field of the old one
-     * but the `notMoved` ones. It fails as `buildSave` does, and when `uid` has a row.
+     * Moves the chain of `row` to the booking `uid`: its new row has `state`, the `terms` that follow from its
+     * start, and every other field of the old one but the `notMoved` ones. It fails as `buildSave` does, and
+     * when `uid` has a row.
      */
-    buildMove(row: StoredBooking, uid: string, state: BookingState): RowWrite[] {
+    buildMove(
+      row: StoredBooking,
+      uid: string,
+      { state, terms }: { state: BookingState; terms: Pick<BookingFields, "start" | "deadlineAt" | "refundCutoffAt"> },
+    ): RowWrite[] {
       return [
         buildSave(row, { state: "moved", stateAt: Date.now(), movedTo: uid }, {}),
-        buildPut(row.connectionId, uid, { ...row, ...notMoved, state, isConfirmOwed: state === "confirmed" || undefined }),
+        buildPut(row.connectionId, uid, {
+          ...row,
+          ...notMoved,
+          ...terms,
+          state,
+          isConfirmOwed: state === "confirmed" || undefined,
+        }),
       ];
     },
     /**

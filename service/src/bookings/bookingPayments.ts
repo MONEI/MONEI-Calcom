@@ -22,9 +22,11 @@ import type { MoneiClient } from "../monei/client.ts";
 import { describeMoneiRefusal, isMoneiRefusal, MoneiAuthError } from "../monei/errors.ts";
 import type { Claims } from "./claims.ts";
 import {
+  canMoveOn,
   computeCancelTime,
   computeNextCheck,
   computeTerms,
+  coversBooking,
   findUnseenCancel,
   getPayUrl,
   isCancelled,
@@ -35,7 +37,7 @@ import {
   readPaymentState,
 } from "./decide.ts";
 import { buildDescription, getDeclineReason } from "./messages.ts";
-import { isAwaited, isAwaitingPayment, isEnded } from "./states.ts";
+import { isAwaited, isAwaitingPayment } from "./states.ts";
 
 const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
@@ -74,9 +76,10 @@ type Tools = { connection: PayingConnection; monei: MoneiClient; openCalcom: () 
 
 /**
  * One locked run on a booking. `row` is always the stored one: `save` replaces it. `payment` is its
- * current payment and `booking` the Cal.com booking (undefined: it is gone), as last read.
+ * current payment and `booking` the Cal.com booking (undefined: it is gone), as last read. `next` is read with
+ * it: the booking that it was rescheduled to, when the chain can still go there (undefined: also when gone).
  */
-type Run = Tools & { row: BookingRow; payment?: Payment; booking?: CalcomBooking };
+type Run = Tools & { row: BookingRow; payment?: Payment; booking?: CalcomBooking; next?: CalcomBooking };
 
 /** Another worker or a mark changed a row since this run read it: the row is due, and the next run reads it again. */
 class RowChangedError extends Error {
@@ -88,13 +91,13 @@ function hasWork({ duePK, checkPK }: BookingRow) {
 }
 
 /**
- * Whether a booking that we cannot read is over for so long that its row ends. Without a start, the time
- * counts from the move that made the row. The hour after a 404 comes first: see `readKnown`.
+ * Whether a booking that we cannot read is over for so long that its row ends. The hour after a 404 comes
+ * first: see `readKnown`.
  */
-function isLongOver({ uid, start, createdAt, missing }: BookingRow) {
+function isLongOver({ uid, start, missing }: BookingRow) {
   const missingSince = missing?.[uid];
   const isMissing = missingSince !== undefined && !isGone(missingSince);
-  return !isMissing && Date.now() - (start ?? createdAt) >= UNREAD_END_MS;
+  return !isMissing && Date.now() - start >= UNREAD_END_MS;
 }
 
 /** Whether the payment was made with the MONEI account and mode that the connection has now. */
@@ -253,11 +256,16 @@ export function createBookingPayments({
     const calcom = await run.openCalcom();
     const { uid } = run.row;
     run.booking = undefined;
+    run.next = undefined;
     const booking = await readKnown(run.row, uid, () => calcom.getBooking(uid));
     if (!booking) return undefined;
     run.booking = booking;
-    // The first read after a move. Stored at once: every decision below reads these times.
+    // Stored at once: every decision below reads these times.
     if (booking.start !== run.row.start) await save(run, computeTerms(run.row, booking.start), { dueAt: Date.now() });
+    const { rescheduledToUid } = booking;
+    if (rescheduledToUid !== undefined && canMoveOn(run.row)) {
+      run.next = await readKnown(run.row, rescheduledToUid, () => calcom.getBooking(rescheduledToUid));
+    }
     return booking;
   }
 
@@ -321,8 +329,8 @@ export function createBookingPayments({
   }
 
   /**
-   * Cal.com still does not show the booking days after its start, so no read decides about it any more, and
-   * its row must not hold up the purge for good.
+   * Cal.com still does not show the booking, or the one that came after it, days after its start. So no read
+   * decides about it any more, and its row must not hold up the purge for good.
    */
   async function endUnread(run: Run): Promise<void> {
     const { state } = run.row;
@@ -342,31 +350,57 @@ export function createBookingPayments({
 
   /**
    * Rows 4, 10 and 16: the booking was rescheduled, and its chain goes on at the new one, `uid`. From
-   * the transaction on, the chain has one row with work, so the money is decided about only once.
+   * the transaction on, the chain has one row with work, so the money is decided about only once. Row 10a:
+   * the payment does not cover the new one, so the chain ends here.
    */
   async function moveBooking(run: Run, uid: string): Promise<void> {
-    const { connectionId, state, paymentId } = run.row;
+    const { row, booking, next, connection } = run;
+    const { connectionId, state, paymentId } = row;
     // `movedTo` on a live row: its money was looked at when the new booking came.
-    if (isEnded(state) || run.row.movedTo !== undefined) return save(run, {}, {});
+    if (!canMoveOn(row)) return save(run, {}, {});
+    if (!next) return endWithNext(run, uid);
+    if (next.eventTypeId === undefined) log("warning", "reschedule_type_unknown", getIds(run));
+    // Before a look at the row of the new one: it can have its own chain already, and this one ends by its own rule.
+    if (!coversBooking(row, next, { ...connection, earlier: booking })) return endBeforeNext(run, uid);
     if (await bookings.get(connectionId, uid)) return endReplaced(run, uid);
     if (state === "confirmed" || state === "cancelled_kept") {
       const money = await readMoney(run);
       // The merchant gave it back in MONEI, so the new booking is not paid for.
-      if (state === "confirmed" && money === "refunded") return startNewChain(run, uid, { state: "cancelled_refunded" });
+      if (state === "confirmed" && money === "refunded") return startNewChain(run, next, { state: "cancelled_refunded" });
       if (state === "cancelled_kept" && money !== "paid") {
-        return startNewChain(run, uid, { isMoneyLeft: money === "not_shown" });
+        return startNewChain(run, next, { isMoneyLeft: money === "not_shown" });
       }
     }
     await commit(run, [
-      ...bookings.buildMove(run.row, uid, state === "cancelled_kept" ? "confirmed" : state),
+      ...bookings.buildMove(row, uid, {
+        state: state === "cancelled_kept" ? "confirmed" : state,
+        terms: computeTerms(row, next.start),
+      }),
       ...(paymentId === undefined ? [] : [payments.buildMove(connectionId, paymentId, uid)]),
     ]);
 
-    const row = await bookings.get(connectionId, uid);
-    if (!row) throw new Error("A moved booking has no row");
-    run.row = row;
+    const moved = await bookings.get(connectionId, uid);
+    if (!moved) throw new Error("A moved booking has no row");
+    run.row = moved;
     await readBooking(run);
     return followBooking(run);
+  }
+
+  /**
+   * Row 10a: the new booking, `uid`, is of another event type or host. This one ends like a cancelled one. A
+   * claim gives the new one a chain of its own, when it is ours.
+   */
+  async function endBeforeNext(run: Run, uid: string) {
+    if (run.row.state !== "cancelled_kept") await endBooking(run);
+    // Its money is decided about: it must not wait for one more booking that comes after it.
+    if (run.row.state === "cancelled_kept") await save(run, { movedTo: uid }, {});
+  }
+
+  /** The new booking, `uid`, is gone, so the chain cannot go there and ends as rows 17a and 17b say. */
+  async function endWithNext(run: Run, uid: string) {
+    if (run.row.state === "cancelled_kept") return keepGone(run, uid);
+    run.booking = undefined;
+    return endBooking(run, uid);
   }
 
   /**
@@ -389,15 +423,14 @@ export function createBookingPayments({
    */
   async function startNewChain(
     run: Run,
-    uid: string,
+    next: CalcomBooking,
     { state, isMoneyLeft = false }: { state?: "cancelled_refunded"; isMoneyLeft?: boolean },
   ) {
     const { connection, row } = run;
-    const calcom = await run.openCalcom();
-    const booking = await readKnown(row, uid, () => calcom.getBooking(uid));
-    const fields = booking && (await claims.findFields(connection, booking));
+    const { uid } = next;
+    const fields = await claims.findFields(connection, next);
     const rows = fields ? [bookings.buildCreate(row.connectionId, uid, fields)] : [];
-    if (isMoneyLeft && !isCancelled(booking)) {
+    if (isMoneyLeft && !isCancelled(next)) {
       log("critical", fields ? "booker_pays_twice" : "kept_payment_not_moved", getIds(run));
     }
     await save(run, { ...(state && { state }), movedTo: uid }, {}, rows);
@@ -425,10 +458,10 @@ export function createBookingPayments({
     if (rows.length > 0) await commit(run, rows);
   }
 
-  /** The booking is cancelled, rejected or gone: rows 5, 11 to 14, 17 and 17b. */
-  async function endBooking(run: Run) {
+  /** The booking is cancelled, rejected or gone: rows 5, 11 to 14, 17 and 17b. `goneUid`: as in `keepGone`. */
+  async function endBooking(run: Run, goneUid = run.row.uid) {
     const { booking } = run;
-    if (!booking && run.row.state === "confirmed") return keepGone(run);
+    if (!booking && run.row.state === "confirmed") return keepGone(run, goneUid);
     if (isAwaitingPayment(run.row.state) && (await endUnpaid(run)) === "done") return;
     if (run.row.state === "paid") {
       if (!booking) log("critical", "paid_booking_gone", getIds(run));
@@ -444,10 +477,11 @@ export function createBookingPayments({
   /**
    * Row 17a: a confirmed booking that is gone. Its money goes back when a cancel in time was the last thing
    * that we heard. Else only a person can tell, and it is read until its start, as it can come back.
+   * `goneUid`: the booking, or the one that came after it.
    */
-  async function keepGone(run: Run) {
-    const { uid, alerts, missing, webhookAt, cancelledAt = webhookAt } = run.row;
-    const isTold = (alerts?.paid_booking_gone ?? 0) >= (missing?.[uid] ?? 0);
+  async function keepGone(run: Run, goneUid: string) {
+    const { alerts, missing, webhookAt, cancelledAt = webhookAt } = run.row;
+    const isTold = (alerts?.paid_booking_gone ?? 0) >= (missing?.[goneUid] ?? 0);
     if (!isTold) log("critical", "paid_booking_gone", getIds(run));
     if (cancelledAt !== undefined && isInRefundTime(run.row, cancelledAt)) return startRefund(run);
     const told = isTold ? {} : { alerts: { ...alerts, paid_booking_gone: Date.now() } };
@@ -638,7 +672,6 @@ export function createBookingPayments({
     const { connectionId, moneiAccountId, mode } = connection;
     const { uid, chainId, title, start, amount, currency, deadlineAt, paymentId: previousId } = row;
     const { email, timeZone, language } = getBooker(run);
-    if (start === undefined) throw new Error("The booking was not read after a move");
     const returnUrl = `${env.PUBLIC_BASE_URL}/api/pay/${connectionId}/return?uid=${encodeURIComponent(uid)}`;
     let payment: Payment;
     try {

@@ -1,6 +1,7 @@
 import type { Payment } from "@monei-js/node-sdk";
 import type { CalcomBooking } from "../calcom/schemas.ts";
 import type { BookingRow } from "../db/bookings.ts";
+import { isEnded } from "./states.ts";
 
 const HOUR_MS = 60 * 60_000;
 const DAY_MS = 24 * HOUR_MS;
@@ -47,6 +48,27 @@ export function isCancelled(booking: CalcomBooking | undefined) {
 /** Whether the booking still waits for our answer. */
 export function isWaiting({ status }: CalcomBooking) {
   return status === "pending" || status === "awaiting_host";
+}
+
+/** Whether the chain of a booking can still go on to another booking that comes after it. */
+export function canMoveOn({ state, movedTo }: BookingRow) {
+  return !isEnded(state) && movedTo === undefined;
+}
+
+/**
+ * Whether the payment and the terms of `row` also count for `next`, the booking that came after it: only for
+ * the same event type and host. `earlier` is the booking of `row`, as last read. A booking has no event type
+ * when it was deleted, or when it never had one. While Cal.com shows the type of `earlier`, that type is not
+ * deleted, so `next` is not of it. Else nothing says that it is another one, and the booker keeps the payment.
+ */
+export function coversBooking(
+  { eventTypeId }: BookingRow,
+  next: CalcomBooking,
+  { calcomUserId, earlier }: { calcomUserId: number; earlier?: CalcomBooking },
+) {
+  if (!next.hostIds.includes(calcomUserId)) return false;
+  if (next.eventTypeId === undefined) return earlier?.eventTypeId === undefined;
+  return next.eventTypeId === eventTypeId;
 }
 
 /**
@@ -118,7 +140,7 @@ export function computeNextCheck(row: BookingRow) {
 
 function computeRegularCheck({ start }: BookingRow) {
   const now = Date.now();
-  if (start === undefined || now >= start) return undefined;
+  if (now >= start) return undefined;
   const closeAt = start - CLOSE_TO_START_MS;
   return now < closeAt ? Math.min(now + DAY_MS, closeAt) : Math.min(now + HOUR_MS, start);
 }

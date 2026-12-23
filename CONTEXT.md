@@ -51,7 +51,7 @@ A cancel webhook that the read after it did not show (`unseenCancelAt`). Its arr
 _Avoid_: false cancel, pending cancel
 
 **Kept payment**
-The payment of a booking that was cancelled after its refund cutoff, or with no refund. The merchant keeps it, and it can still pay for the booking that comes after it.
+The payment of a booking that was cancelled after its refund cutoff, or with no refund. The merchant keeps it, and it can still pay for the booking that comes after it, when that one is of the same event type and host.
 _Avoid_: forfeited payment, credit
 
 **Missing**
@@ -67,7 +67,7 @@ The booking is paid, and no read showed it as accepted yet. A paid row has it, a
 _Avoid_: unconfirmed (that is the Cal.com filter), pending
 
 **Move**
-A chain goes on at the new booking after a reschedule, with its payment, its sent link and its terms. The row of the old booking ends as `moved`.
+A chain goes on at the new booking after a reschedule, with its payment, its sent link and its terms. The row of the old booking ends as `moved`. Only to a booking of the same event type and host: a payment covers no other one. Else the old booking ends like a cancelled one.
 _Avoid_: transfer, migration, copy
 
 **Walk**
