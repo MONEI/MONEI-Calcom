@@ -1,0 +1,12 @@
+packages:
+  - service
+  - e2e
+
+allowBuilds:
+  '@parcel/watcher': false
+  es5-ext: false
+  esbuild: true
+
+minimumReleaseAgeExclude:
+  # This release registers Cal.com as a Connect client.
+  - '@monei-js/node-sdk@3.13.0'

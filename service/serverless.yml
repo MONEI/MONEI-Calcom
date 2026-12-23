@@ -1,0 +1,304 @@
+service: calcom-monei
+frameworkVersion: '4'
+configValidationMode: error
+
+plugins:
+  - serverless-esbuild
+  - serverless-iam-roles-per-function
+
+params:
+  default:
+    connectUrl: ${env:MONEI_CONNECT_URL, 'https://oauth.monei.com'}
+  dev:
+    connectUrl: ${env:MONEI_CONNECT_URL, 'https://connect.example.invalid'}
+
+custom:
+  esbuild:
+    bundle: true
+    format: cjs
+    outputFileExtension: .cjs
+    exclude: []
+  domain: ${env:APP_DOMAIN, 'calcom.example.invalid'}
+  certificateArn: ${env:APP_CERTIFICATE_ARN, 'arn:aws:acm:us-east-1:000000000000:certificate/00000000-0000-0000-0000-000000000000'}
+  # No default: without a topic a deploy would work, and nobody would hear an alarm.
+  alarmTopicArn: ${env:ALARM_TOPIC_ARN}
+
+package:
+  patterns:
+    - '!**'
+
+provider:
+  name: aws
+  runtime: nodejs26.x
+  region: ${opt:region, env:AWS_DEFAULT_REGION, 'eu-west-1'}
+  stage: dev
+  # HTTP API stops a request at 30 s; the handlers keep a 25 s request budget.
+  timeout: 29
+  logRetentionInDays: 30
+  httpApi:
+    payload: '2.0'
+  environment:
+    STAGE: ${sls:stage}
+    PUBLIC_BASE_URL: ${env:PUBLIC_BASE_URL, 'https://calcom.example.invalid'}
+    # Empty when unset: the app then refuses to start.
+    CALCOM_CLIENT_ID: ${env:CALCOM_CLIENT_ID, ''}
+    DEADLINE_MINUTES: ${env:DEADLINE_MINUTES, '120'}
+    MONEI_CONNECT_URL: ${param:connectUrl}
+
+functions:
+  http:
+    handler: src/entries/lambda.handler
+    events:
+      - httpApi: ANY /api/{proxy+}
+      # Routes of their own, so the stage can throttle the callers that have no session.
+      - httpApi: POST /api/callbacks/{proxy+}
+      - httpApi: ANY /api/pay/{proxy+}
+    iamRoleStatements:
+      - Effect: Allow
+        Action:
+          - dynamodb:GetItem
+          - dynamodb:Query
+          - dynamodb:PutItem
+          - dynamodb:UpdateItem
+          - dynamodb:DeleteItem
+        Resource: &tableResources
+          - !GetAtt AppTable.Arn
+          - !Sub '${AppTable.Arn}/index/*'
+      - &useEncryptionKey
+        Effect: Allow
+        Action: ssm:GetParameter
+        Resource: !Sub 'arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/calcom-monei/${sls:stage}/encryption-key'
+      - &useCalcomClientSecret
+        Effect: Allow
+        Action: ssm:GetParameter
+        Resource: !Sub 'arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/calcom-monei/${sls:stage}/calcom-client-secret'
+
+  sweep:
+    handler: src/entries/lambda.sweep
+    # Below the 5-minute rate, so runs never overlap.
+    timeout: 240
+    # An async retry could overlap the next run; the next run retries anyway.
+    maximumRetryAttempts: 0
+    events:
+      - schedule: rate(5 minutes)
+    iamRoleStatements:
+      - Effect: Allow
+        Action:
+          - dynamodb:GetItem
+          - dynamodb:Query
+          - dynamodb:PutItem
+          - dynamodb:UpdateItem
+          - dynamodb:DeleteItem
+          - dynamodb:BatchWriteItem
+        Resource: *tableResources
+      - *useEncryptionKey
+      - *useCalcomClientSecret
+
+resources:
+  extensions:
+    HttpApiStage:
+      DependsOn:
+        - HttpApiRoutePostApiCallbacksProxyVar
+        - HttpApiRouteAnyApiPayProxyVar
+      Properties:
+        RouteSettings:
+          'POST /api/callbacks/{proxy+}':
+            ThrottlingRateLimit: 100
+            ThrottlingBurstLimit: 200
+          'ANY /api/pay/{proxy+}':
+            ThrottlingRateLimit: 100
+            ThrottlingBurstLimit: 200
+
+  Resources:
+    AppTable:
+      Type: AWS::DynamoDB::Table
+      DeletionPolicy: Retain
+      UpdateReplacePolicy: Retain
+      Properties:
+        TableName: calcom-monei-${sls:stage}
+        BillingMode: PAY_PER_REQUEST
+        # Must match the indexes of src/db/table.ts.
+        AttributeDefinitions:
+          - AttributeName: PK
+            AttributeType: S
+          - AttributeName: SK
+            AttributeType: S
+          - AttributeName: connsPK
+            AttributeType: S
+          - AttributeName: connectionId
+            AttributeType: S
+          - AttributeName: duePK
+            AttributeType: S
+          - AttributeName: dueSK
+            AttributeType: S
+          - AttributeName: checkPK
+            AttributeType: S
+          - AttributeName: checkSK
+            AttributeType: S
+        KeySchema:
+          - AttributeName: PK
+            KeyType: HASH
+          - AttributeName: SK
+            KeyType: RANGE
+        GlobalSecondaryIndexes:
+          - IndexName: conns
+            KeySchema:
+              - AttributeName: connsPK
+                KeyType: HASH
+              - AttributeName: connectionId
+                KeyType: RANGE
+            Projection:
+              ProjectionType: ALL
+          - IndexName: due
+            KeySchema:
+              - AttributeName: duePK
+                KeyType: HASH
+              - AttributeName: dueSK
+                KeyType: RANGE
+            Projection:
+              ProjectionType: ALL
+          - IndexName: check
+            KeySchema:
+              - AttributeName: checkPK
+                KeyType: HASH
+              - AttributeName: checkSK
+                KeyType: RANGE
+            Projection:
+              ProjectionType: ALL
+        TimeToLiveSpecification:
+          AttributeName: expiresAt
+          Enabled: true
+        PointInTimeRecoverySpecification:
+          PointInTimeRecoveryEnabled: true
+
+    UiBucket:
+      Type: AWS::S3::Bucket
+      Properties:
+        PublicAccessBlockConfiguration:
+          BlockPublicAcls: true
+          BlockPublicPolicy: true
+          IgnorePublicAcls: true
+          RestrictPublicBuckets: true
+
+    UiOriginAccessControl:
+      Type: AWS::CloudFront::OriginAccessControl
+      Properties:
+        OriginAccessControlConfig:
+          Name: calcom-monei-${sls:stage}
+          OriginAccessControlOriginType: s3
+          SigningBehavior: always
+          SigningProtocol: sigv4
+
+    UiResponseHeadersPolicy:
+      Type: AWS::CloudFront::ResponseHeadersPolicy
+      Properties:
+        ResponseHeadersPolicyConfig:
+          Name: calcom-monei-${sls:stage}-ui
+          SecurityHeadersConfig:
+            ContentSecurityPolicy:
+              ContentSecurityPolicy: >-
+                default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline';
+                font-src 'self'; img-src 'self' data:; connect-src 'self';
+                base-uri 'none'; form-action 'none'
+              Override: true
+            ContentTypeOptions:
+              Override: true
+
+    # No CustomErrorResponses: the booker pages answer 404 and 503 with their own HTML.
+    UiDistribution:
+      Type: AWS::CloudFront::Distribution
+      Properties:
+        DistributionConfig:
+          Enabled: true
+          DefaultRootObject: index.html
+          Aliases:
+            - ${self:custom.domain}
+          ViewerCertificate:
+            AcmCertificateArn: ${self:custom.certificateArn}
+            SslSupportMethod: sni-only
+            MinimumProtocolVersion: TLSv1.2_2021
+          Origins:
+            - Id: ui
+              DomainName: !GetAtt UiBucket.RegionalDomainName
+              OriginAccessControlId: !GetAtt UiOriginAccessControl.Id
+              S3OriginConfig:
+                OriginAccessIdentity: ''
+            - Id: api
+              DomainName: !Sub '${HttpApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}'
+              CustomOriginConfig:
+                OriginProtocolPolicy: https-only
+                OriginSSLProtocols: [TLSv1.2]
+          DefaultCacheBehavior:
+            TargetOriginId: ui
+            ViewerProtocolPolicy: redirect-to-https
+            Compress: true
+            ResponseHeadersPolicyId: !GetAtt UiResponseHeadersPolicy.Id
+            # CachingOptimized
+            CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6
+          # No response headers policy here: the UI policy would replace the pay page CSP.
+          CacheBehaviors:
+            - PathPattern: /api/*
+              TargetOriginId: api
+              ViewerProtocolPolicy: https-only
+              AllowedMethods: [GET, HEAD, OPTIONS, PUT, PATCH, POST, DELETE]
+              # CachingDisabled and AllViewerExceptHostHeader
+              CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
+              OriginRequestPolicyId: b689b0a8-53d0-40ab-baf2-68738e2966ac
+
+    UiBucketPolicy:
+      Type: AWS::S3::BucketPolicy
+      Properties:
+        Bucket: !Ref UiBucket
+        PolicyDocument:
+          Version: '2012-10-17'
+          Statement:
+            - Effect: Allow
+              Principal:
+                Service: cloudfront.amazonaws.com
+              Action: s3:GetObject
+              Resource: !Sub '${UiBucket.Arn}/*'
+              Condition:
+                StringEquals:
+                  aws:SourceArn: !Sub 'arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${UiDistribution}'
+
+    HttpCriticalLogs:
+      Type: AWS::Logs::MetricFilter
+      Properties:
+        LogGroupName: !Ref HttpLogGroup
+        # Lambda text logs prefix console output. Match the JSON level field within it.
+        FilterPattern: &criticalFilter '%\x22level\x22\x3A\x22critical\x22%'
+        MetricTransformations: &criticalMetric
+          - MetricNamespace: CalcomMonei/${sls:stage}
+            MetricName: Critical
+            MetricValue: '1'
+
+    SweepCriticalLogs:
+      Type: AWS::Logs::MetricFilter
+      Properties:
+        LogGroupName: !Ref SweepLogGroup
+        FilterPattern: *criticalFilter
+        MetricTransformations: *criticalMetric
+
+    CriticalAlarm:
+      Type: AWS::CloudWatch::Alarm
+      Properties:
+        AlarmName: calcom-monei-${sls:stage}-critical
+        AlarmDescription: A Cal.com connector handler logged a critical event.
+        Namespace: CalcomMonei/${sls:stage}
+        MetricName: Critical
+        Statistic: Sum
+        Period: 60
+        EvaluationPeriods: 1
+        Threshold: 1
+        ComparisonOperator: GreaterThanOrEqualToThreshold
+        TreatMissingData: notBreaching
+        AlarmActions:
+          - ${self:custom.alarmTopicArn}
+
+  Outputs:
+    UiBucketName:
+      Value: !Ref UiBucket
+    UiDistributionId:
+      Value: !Ref UiDistribution
+    UiDistributionDomain:
+      Value: !GetAtt UiDistribution.DomainName

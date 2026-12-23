@@ -1,0 +1,21 @@
+{
+  "status": 200,
+  "body": {
+    "status": "success",
+    "data": {
+      "id": 10,
+      "uuid": "3f2504e0-4f89-41d3-9a0c-0305e82c3301",
+      "username": "john-doe",
+      "email": "host@example.com",
+      "name": "John Doe",
+      "avatarUrl": null,
+      "bio": null,
+      "timeFormat": 24,
+      "defaultScheduleId": null,
+      "weekStart": "Monday",
+      "timeZone": "Europe/Madrid",
+      "locale": "en",
+      "organizationId": null
+    }
+  }
+}

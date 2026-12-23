@@ -1,0 +1,66 @@
+{
+  "status": 200,
+  "body": {
+    "status": "success",
+    "data": [
+      {
+        "id": 123,
+        "uid": "booking_uid_123",
+        "title": "Consultation",
+        "description": "Learn how to integrate scheduling into marketplace.",
+        "hosts": [
+          {
+            "id": 10,
+            "uuid": "3f2504e0-4f89-41d3-9a0c-0305e82c3301",
+            "name": "Jane Doe",
+            "email": "host@example.com",
+            "displayEmail": "host@example.com",
+            "username": "john-doe",
+            "timeZone": "America/Los_Angeles"
+          }
+        ],
+        "status": "pending",
+        "cancellationReason": "",
+        "cancelledByEmail": "",
+        "rescheduledFromUid": "previous_uid_123",
+        "start": "2024-08-13T15:30:00.000Z",
+        "end": "2024-08-13T16:30:00.000Z",
+        "duration": 60,
+        "eventTypeId": 50,
+        "eventType": {
+          "id": 50,
+          "slug": "some-event"
+        },
+        "meetingUrl": "https://example.com/meeting",
+        "location": "https://example.com/meeting",
+        "absentHost": false,
+        "createdAt": "2024-08-12T15:30:00.000Z",
+        "updatedAt": "2024-08-12T15:31:00.000Z",
+        "metadata": {
+          "key": "value"
+        },
+        "rating": null,
+        "icsUid": "ics_uid_123",
+        "attendees": [
+          {
+            "name": "John Doe",
+            "email": "john@example.com",
+            "displayEmail": "john@example.com",
+            "timeZone": "America/New_York",
+            "language": "en",
+            "absent": false
+          }
+        ],
+        "guests": [],
+        "bookingFieldsResponses": {
+          "email": "john@example.com",
+          "customField": "customValue"
+        }
+      }
+    ],
+    "pagination": {
+      "nextCursor": "page-2",
+      "hasMore": true
+    }
+  }
+}

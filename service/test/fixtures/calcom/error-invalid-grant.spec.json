@@ -1,0 +1,7 @@
+{
+  "status": 400,
+  "body": {
+    "error": "invalid_grant",
+    "error_description": "invalid_refresh_token"
+  }
+}
