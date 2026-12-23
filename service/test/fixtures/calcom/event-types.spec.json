@@ -1,0 +1,59 @@
+{
+  "status": 200,
+  "body": {
+    "status": "success",
+    "data": [
+      {
+        "id": 1,
+        "lengthInMinutes": 60,
+        "title": "Learn the secrets of masterchief!",
+        "slug": "learn-the-secrets-of-masterchief",
+        "description": "Discover the culinary wonders of Argentina by making the best flan ever!",
+        "locations": [],
+        "disableGuests": false,
+        "recurrence": null,
+        "metadata": {},
+        "price": 0,
+        "currency": "usd",
+        "lockTimeZoneToggleOnBookingPage": false,
+        "forwardParamsSuccessRedirect": null,
+        "successRedirectUrl": null,
+        "isInstantEvent": false,
+        "scheduleId": null,
+        "confirmationPolicy": {
+          "type": "always",
+          "blockUnconfirmedBookingsInBooker": true
+        },
+        "seats": {
+          "disabled": true
+        },
+        "hidden": false,
+        "bookingRequiresAuthentication": false,
+        "ownerId": 10,
+        "users": [],
+        "bookingUrl": "https://cal.com/john-doe/30min",
+        "bookingFields": [
+          {
+            "field": "name",
+            "slug": "name",
+            "variant": "fullName",
+            "disableOnPrefill": false
+          },
+          {
+            "field": "email",
+            "slug": "email",
+            "required": true,
+            "hidden": false,
+            "disableOnPrefill": false
+          },
+          {
+            "field": "unknown",
+            "slug": "unknown",
+            "bookingField": "{}"
+          }
+        ],
+        "crm": {}
+      }
+    ]
+  }
+}

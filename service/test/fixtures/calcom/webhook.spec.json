@@ -1,0 +1,21 @@
+{
+  "status": 201,
+  "body": {
+    "status": "success",
+    "data": {
+      "id": "webhook-1",
+      "eventTypeId": 1,
+      "subscriberUrl": "https://calcom.example.test/api/webhooks/calcom/c1",
+      "active": true,
+      "triggers": [
+        "BOOKING_REQUESTED",
+        "BOOKING_RESCHEDULED",
+        "BOOKING_CANCELLED",
+        "BOOKING_REJECTED"
+      ],
+      "payloadTemplate": null,
+      "version": "2021-10-20",
+      "secret": "webhook-secret"
+    }
+  }
+}

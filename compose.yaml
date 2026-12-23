@@ -1,0 +1,63 @@
+services:
+  dynamodb-local:
+    image: amazon/dynamodb-local:3.3.2
+    profiles: [dev]
+    # Docker creates the named volume with root ownership.
+    user: "0"
+    command: ["-jar", "DynamoDBLocal.jar", "-dbPath", "./data", "-sharedDb", "-disableTelemetry"]
+    volumes:
+      - dynamodb-data:/home/dynamodblocal/data
+    healthcheck:
+      test: ["CMD", "curl", "--silent", "--output", "/dev/null", "http://127.0.0.1:8000"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  # Tests only, in memory as in CI, so that they never touch the dev table.
+  dynamodb-test:
+    image: amazon/dynamodb-local:3.3.2
+    profiles: [dev]
+    command: ["-jar", "DynamoDBLocal.jar", "-inMemory", "-sharedDb", "-disableTelemetry"]
+    healthcheck:
+      test: ["CMD", "curl", "--silent", "--output", "/dev/null", "http://127.0.0.1:8000"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  app:
+    build:
+      context: .
+      target: workspace
+    profiles: [dev]
+    command: ["pnpm", "dev"]
+    networks:
+      default:
+        aliases: [app.calcom.test]
+    volumes:
+      - .:/workspace
+    environment:
+      STAGE: local
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://app.calcom.test:3000}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:-}
+      CALCOM_CLIENT_ID: ${CALCOM_CLIENT_ID:-local-client}
+      CALCOM_CLIENT_SECRET: ${CALCOM_CLIENT_SECRET:-local-secret}
+      DEADLINE_MINUTES: ${DEADLINE_MINUTES:-120}
+      AWS_REGION: eu-west-1
+      DYNAMODB_ENDPOINT: http://dynamodb-local:8000
+    ports:
+      - "127.0.0.1:${APP_PORT:-3000}:3000"
+    depends_on:
+      dynamodb-local:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3000/api/').catch(() => process.exit(1))"
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  dynamodb-data:

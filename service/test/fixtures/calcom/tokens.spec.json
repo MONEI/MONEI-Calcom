@@ -1,0 +1,10 @@
+{
+  "status": 200,
+  "body": {
+    "access_token": "access-2",
+    "refresh_token": "refresh-2",
+    "token_type": "bearer",
+    "expires_in": 1800,
+    "scope": "PROFILE_READ EVENT_TYPE_READ EVENT_TYPE_WRITE BOOKING_READ BOOKING_WRITE"
+  }
+}
