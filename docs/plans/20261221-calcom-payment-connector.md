@@ -977,7 +977,8 @@ The tests are in `service/test/integration/`. For each rule, a change that break
 - [x] disable and disconnect restore every event type and keep the merchant's description edits
   - Evidence: `event-types.test.ts` "gives back the policy and keeps the merchant's later text, with no price line", "restores the first policy when the merchant tried twice to turn payments on", "keeps the text that the merchant writes while …"; `settings.test.ts` "puts back every type that it can, deletes only our webhooks and leaves the rest to the sweep"; "disable and disconnect" in Task 18
 - [x] run `pnpm lint`, `pnpm typecheck`, `pnpm test`: no finding, and 671 of 671 tests pass
-- [x] run the E2E (**Preconditions:** as Task 18): it ran on the dev stack on 22 and 23 December 2026, before the last merges to `main`. The specs changed after that run are checked with lint, types and `playwright test --list` only
+- [x] run the E2E (**Preconditions:** as Task 18): all specs passed on the dev stack on 23 December 2026, with the connector at `b8e76b2`. The spec of a reschedule by the booker passed after a fix: it waited 90 seconds for the move, and a move that meets a held lock is left to the next sweep, up to 5 minutes later
+  - Known and accepted: a description that the merchant saves in Cal.com in the same second as "Turn off" can be lost, or can keep its price line
 
 ### Task 20: Update documentation
 - [x] the docs page has every rule listed in Task 17
