@@ -3,8 +3,8 @@ import { book, type CalcomEventType, createEventType, deleteEventType, findSlots
 import { payOnHostedPage, readPaymentId } from "./hosted.ts";
 import { dismiss, findConnectorBooking, readPaymentsStatus, type RefundRule, saveSettings, turnOff, waitForState } from "./settings.ts";
 
-/** The connector still has work on a booking in these states. */
-const openStates = ["pending", "paid"];
+/** The connector did not see the end of a booking in these states. */
+const openStates = ["pending", "paid", "confirmed"];
 
 type PaidType = CalcomEventType & { slots: { first: string; second: string } };
 
@@ -19,6 +19,7 @@ type Run = {
   track(uid: string): void;
 };
 
+/** Waits for the connector too: the webhook that tells it about the cancel goes with the event type. */
 async function endBooking(uid: string) {
   const { status, rescheduledToUid } = await readBooking(uid);
   if (["pending", "accepted"].includes(status) && !rescheduledToUid) await host.cancel(uid);
@@ -78,8 +79,8 @@ export const test = base.extend<{ run: Run }>({
 
       const ends = await Promise.allSettled(uids.map(endBooking));
       const removals = await Promise.allSettled(eventTypes.map(removeEventType));
-      const failures = [...ends, ...removals].filter(({ status }) => status === "rejected");
-      if (failures.length > 0) throw new AggregateError(failures.map((failure) => (failure as PromiseRejectedResult).reason));
+      const problems = [...ends, ...removals].flatMap((result) => (result.status === "rejected" ? [String(result.reason)] : []));
+      if (problems.length > 0) throw new Error(`The clean-up is not complete:\n${problems.join("\n")}`);
     },
     { timeout: 900_000 },
   ],
