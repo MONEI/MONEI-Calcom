@@ -980,10 +980,10 @@ The tests are in `service/test/integration/`. For each rule, a change that break
 - [x] run the E2E (**Preconditions:** as Task 18): it ran on the dev stack on 22 and 23 December 2026, before the last merges to `main`. The specs changed after that run are checked with lint, types and `playwright test --list` only
 
 ### Task 20: Update documentation
-- [ ] the docs page has every rule listed in Task 17
-- [ ] `README.md`: what the connector does, merchant setup, self-host notes (Connect with MONEI only on `calcom.monei.com`; elsewhere a pasted key), the known limits
-- [ ] `CLAUDE.md` and `CONTEXT.md` still match the code (both exist since Task 11)
-- [ ] `CHANGELOG.md` entry for 1.0.0
+- [x] the docs page has every rule listed in Task 17
+- [x] `README.md`: what the connector does, merchant setup, self-host notes (Connect with MONEI only on `calcom.monei.com`; elsewhere a pasted key), the known limits
+- [x] `CLAUDE.md` and `CONTEXT.md` still match the code (both exist since Task 11)
+- [x] `CHANGELOG.md` entry for 1.0.0
 
 ### Task 21: Optional redirect after booking
 
