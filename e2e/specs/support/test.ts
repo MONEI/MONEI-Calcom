@@ -26,6 +26,12 @@ type Run = {
 /** After a disconnect the connector answers nothing more, and payments are off for every event type. */
 type CleanUp = { isDisconnected: boolean };
 
+/** The booking and every one that it was rescheduled to, also when the spec failed before `track`. */
+async function listChain(uid: string): Promise<string[]> {
+  const { rescheduledToUid } = await readBooking(uid);
+  return [uid, ...(rescheduledToUid ? await listChain(rescheduledToUid) : [])];
+}
+
 /** Waits for the connector too: the webhook that tells it about the cancel goes with the event type. */
 async function endBooking(uid: string, { isDisconnected }: CleanUp) {
   const { status, rescheduledToUid } = await readBooking(uid);
@@ -95,9 +101,11 @@ export const test = base.extend<{ run: Run }>({
       };
       await use(run);
 
-      const ends = await Promise.allSettled(uids.map((uid) => endBooking(uid, { isDisconnected })));
+      const chains = await Promise.allSettled(uids.map(listChain));
+      const allUids = new Set(chains.flatMap((result) => (result.status === "fulfilled" ? result.value : [])));
+      const ends = await Promise.allSettled([...allUids].map((uid) => endBooking(uid, { isDisconnected })));
       const removals = await Promise.allSettled(eventTypes.map((eventType) => removeEventType(eventType, { isDisconnected })));
-      const problems = [...ends, ...removals].flatMap((result) => (result.status === "rejected" ? [String(result.reason)] : []));
+      const problems = [...chains, ...ends, ...removals].flatMap((result) => (result.status === "rejected" ? [String(result.reason)] : []));
       if (problems.length > 0) throw new Error(`The clean-up is not complete:\n${problems.join("\n")}`);
     },
     { timeout: 900_000 },

@@ -11,10 +11,16 @@ test("a drift check keeps one price line and the text of the merchant", async ({
   const edited = await run.createPaidType({ name: "text around the price", time: "16:00" });
   const removed = await run.createPaidType({ name: "price removed", time: "16:30" });
   expect((await readEventType(edited.id)).description).toBe(priceLine);
-  await changeEventType(edited.id, { description: `Before.\n\n${priceLine}\n\nAfter.` });
+  await changeEventType(edited.id, {
+    description: `Before.\n\n${priceLine}\n\nAfter.`,
+    confirmationPolicy: { disabled: true },
+  });
   await changeEventType(removed.id, { description: "Only my text." });
 
-  // `edited` was turned on first, so its check comes first too.
+  // The text of `edited` does not show that its check was done, but the policy does.
+  await expect
+    .poll(async () => (await readEventType(edited.id)).confirmationPolicy, { timeout: 80 * 60_000, intervals: [60_000] })
+    .toMatchObject({ type: "always" });
   await expect
     .poll(async () => (await readEventType(removed.id)).description, { timeout: 80 * 60_000, intervals: [60_000] })
     .toBe(`Only my text.\n\n${priceLine}`);

@@ -2,7 +2,7 @@ import { booker, readBooking } from "../scripts/calcom.ts";
 import { readVariable } from "../scripts/env.ts";
 import { readPaymentStatus } from "../scripts/monei.ts";
 import { payOnHostedPage, readPaymentId } from "./support/hosted.ts";
-import { readBookingText, waitForState } from "./support/settings.ts";
+import { findConnectorBooking, readBookingText, waitForState } from "./support/settings.ts";
 import { expect, test } from "./support/test.ts";
 
 test("a paid booking is confirmed, and a cancel in time pays it back", async ({ page, run }) => {
@@ -14,6 +14,8 @@ test("a paid booking is confirmed, and a cancel in time pays it back", async ({ 
   await booker.cancel(uid);
   await waitForState(uid, "cancelled_refunded");
   await expect.poll(() => readPaymentStatus(paymentId), { timeout: 60_000 }).toBe("REFUNDED");
+  // MONEI can show the refund before the connector stored it.
+  await expect.poll(async () => (await findConnectorBooking(uid))?.isRefunding, { timeout: 60_000 }).toBe(false);
   expect(await readBookingText(eventType.title)).toContain("Cancelled and refunded.");
 });
 

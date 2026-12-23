@@ -18,6 +18,7 @@ test("a booking that nobody pays is declined after the deadline, and its slot is
   await expect.poll(() => isSlotFree(eventType.id, eventType.slots.first), { timeout: 30_000 }).toBe(true);
   expect(["CANCELED", "EXPIRED"]).toContain(await readPaymentStatus(paymentId));
 
+  // MONEI sends the booker of an ended payment back to us.
   await page.goto(payUrl);
-  await expect(page.getByRole("button", { name: /^pay\b/i })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "This booking can no longer be paid" })).toBeVisible({ timeout: 45_000 });
 });

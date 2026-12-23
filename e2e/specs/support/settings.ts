@@ -84,6 +84,8 @@ export function disconnect() {
         ?.click();
     for (let tries = 0; tries < 300; tries += 1) {
       const report = document.querySelector<HTMLElement>('div[role="status"]')?.innerText;
+      // The same place says that the session has ended.
+      if (report && !report.startsWith("You are disconnected.")) throw new Error(report);
       if (report) return report;
       press("Disconnect");
       press("Yes, disconnect");
