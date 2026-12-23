@@ -4,9 +4,13 @@ import { readPaymentStatus } from "../scripts/monei.ts";
 import { findConnectorBooking, waitForState } from "./support/settings.ts";
 import { expect, test } from "./support/test.ts";
 
+// A move that meets a sweep is left to the next one, 5 minutes later.
+const moveTimeoutMs = 6 * 60_000;
+test.describe.configure({ timeout: 15 * 60_000 });
+
 /** The chain went on to `newUid` with its payment: the old booking has no row of its own any more. */
 async function expectMoved({ oldUid, newUid, paymentId }: { oldUid: string; newUid: string; paymentId: string }) {
-  await waitForState(newUid, "confirmed", { timeout: 90_000 });
+  await waitForState(newUid, "confirmed", { timeout: moveTimeoutMs });
   await expect.poll(async () => (await readBooking(newUid)).status, { timeout: 30_000 }).toBe("accepted");
   expect(await findConnectorBooking(oldUid)).toBeUndefined();
   // A payment of its own would show here: the page has the link of each booking that waits for its money.
