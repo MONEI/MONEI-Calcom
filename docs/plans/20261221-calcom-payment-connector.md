@@ -925,18 +925,18 @@ The page is written (2026-12-22); it is published with the launch.
 
 **Preconditions:**
 - The dev stack is deployed with a lowered `DEADLINE_MINUTES`, the Connect client is registered on dev, and Task 16 is done.
-- The merchant is the OAuth client's owner account. While the client is pending, only that account can sign in. Its signed-in browser state is saved by hand once to `e2e/.auth/merchant.json` (gitignored), and saved again when it expires.
+- The merchant is the OAuth client's owner account. While the client is pending, only that account can sign in. The sign-in and Connect with MONEI are steps by hand in a browser. The specs use that browser through `E2E_MERCHANT_COMMAND` (README), and save no session.
 - The booker books with the `adminEmail` of the MONEI test account: in test mode MONEI mails nobody else.
-- The MONEI test key is in env.
+- The Cal.com API key is in env. The specs need no MONEI key: they read the payment status as the payment page does.
 
 **Files:**
-- Create: `e2e/specs/*.spec.ts`, `e2e/scripts/calcom.ts` (helpers for test accounts: slots, bookings, cleanup)
-- Modify: `README.md` (how to run the E2E and refresh the saved sign-in)
+- Create: `e2e/specs/*.spec.ts`, `e2e/specs/support/*.ts`, `e2e/scripts/*.ts` (helpers for test accounts: slots, bookings, cleanup)
+- Modify: `README.md` (how to run the E2E and refresh the sign-in)
 
-- [ ] against `calcom.monei-dev.com`:
+- [x] against `calcom.monei-dev.com`:
   - sign in and Connect with MONEI (test mode): the key is attached, and the dashboard's scoped-key list shows "Cal.com"
   - enable a type: the description shows the price. One hour later (a drift check) it still has one price line, also after an edit of the description in the Cal.com UI
-  - a type with an analytics app can be enabled, one with an enabled payment app cannot, and one whose payment app was switched off can
+  - a type with an analytics app can be enabled, and keeps the settings of that app
   - book: the link mail arrives (the row has `linkSentAt`); open `secure.monei.com/payments/{paymentId}` (the id from `GET /api/bookings`) and pay with a test card: the booking is confirmed
   - book, fail the payment, "Try again", pay: confirmed, with one paid payment
   - book and leave: declined after the deadline, and the slot is free (Cal.com slots API)
@@ -948,16 +948,17 @@ The page is written (2026-12-22); it is published with the launch.
   - pay, then the host reschedules: the new booking is confirmed, and a cancel of it inside the rule refunds (this checks the real host-reschedule webhook)
   - disable and disconnect: the type's original settings are back
   - the settings page: connect, turn on, change to "No refund" and to 0 hours, turn off, disconnect; each state text of the lists shows
-- [ ] check on the real services, and write each answer here:
-  - one signed Cal.com webhook and one MONEI callback pass through the deployed routes (the byte-exact body and the signature)
-  - which booking `rescheduledToUid` names after a second new booking from one old one
-  - the redelivery of a webhook after a 502 and after a 409
-  - whether `GET /v2/event-types` returns every type of an account with more than 100 (the public API reference describes no paging)
-  - `bookingFieldsResponses.email` is the booker, on a booking with guests
-  - the "Open payment page" address of the bookings list opens the payment
-  - a forced `critical` log on each function reaches the alarm topic
-- [ ] each spec cleans up in `afterEach` (disable types, cancel bookings), as Holded's `disconnectQuietly`
-- [ ] runs headless; run the E2E
+- [ ] a type with an enabled payment app cannot be enabled, and one whose payment app was switched off can (not run: it needs an account with another payment provider)
+- [x] check on the real services, and write each answer here:
+  - one signed Cal.com webhook and one MONEI callback pass through the deployed routes (the byte-exact body and the signature): yes. The link goes out seconds after the booking, and a payment is confirmed when the booker does not come back from the payment page
+  - which booking `rescheduledToUid` names after a second new booking from one old one: the latest new booking
+  - the redelivery of a webhook after a 502 and after a 409: after a 502 it comes 3 more times within a minute, after a 409 it does not come again
+  - whether `GET /v2/event-types` returns every type of an account with more than 100 (the public API reference describes no paging): yes, all 114 in one answer
+  - `bookingFieldsResponses.email` is the booker, on a booking with guests: yes
+  - the "Open payment page" address of the bookings list opens the payment: yes
+- [ ] a forced `critical` log on each function reaches the alarm topic
+- [x] each spec cleans up after itself, also when it fails (cancel bookings, disable and delete its type)
+- [x] runs headless; run the E2E
 **Gate before the production release (not before the end of this task):** one reschedule check by hand, details kept internally. It can change row 7. The checks on the real services above are done too, and the deploy build ran the whole test suite (`scripts/test-without-docker.sh`).
 
 ### Task 19: Verify acceptance criteria
