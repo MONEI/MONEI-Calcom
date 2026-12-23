@@ -7,6 +7,10 @@ allowBuilds:
   es5-ext: false
   esbuild: true
 
+overrides:
+  # archiver 8 asks for 3.x, whose minimatch has known vulnerabilities. 4.x differs only in that range.
+  readdir-glob: ^4.0.0
+
 minimumReleaseAgeExclude:
   # This release registers Cal.com as a Connect client.
   - '@monei-js/node-sdk@3.13.0'
