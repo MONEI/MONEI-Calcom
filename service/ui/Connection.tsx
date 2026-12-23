@@ -11,7 +11,7 @@ async function openConnect(mode: Mode) {
 }
 
 function MoneiForm({ isBusy, run, onChanged }: { isBusy: boolean; run: Run; onChanged: () => Promise<unknown> }) {
-  const [mode, setMode] = useState<Mode>("live");
+  const [mode, setMode] = useState<Mode>();
   const [isPasting, setIsPasting] = useState(false);
 
   async function saveKey(event: SubmitEvent<HTMLFormElement>) {
@@ -50,18 +50,18 @@ function MoneiForm({ isBusy, run, onChanged }: { isBusy: boolean; run: Run; onCh
       className="editor"
       onSubmit={(event) => {
         event.preventDefault();
-        void run(() => openConnect(mode), { doing: "Opening MONEI…" });
+        if (mode) void run(() => openConnect(mode), { doing: "Opening MONEI…" });
       }}
     >
       <fieldset>
         <legend>Mode</legend>
         <div className="choice column">
           <label>
-            <input type="radio" name="mode" checked={mode === "live"} onChange={() => setMode("live")} />
+            <input type="radio" name="mode" required checked={mode === "live"} onChange={() => setMode("live")} />
             Live: real payments
           </label>
           <label>
-            <input type="radio" name="mode" checked={mode === "test"} onChange={() => setMode("test")} />
+            <input type="radio" name="mode" required checked={mode === "test"} onChange={() => setMode("test")} />
             Test: no real money
           </label>
         </div>

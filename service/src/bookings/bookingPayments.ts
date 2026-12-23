@@ -41,7 +41,11 @@ import { isAwaited, isAwaitingPayment } from "./states.ts";
 
 const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
-const NO_LINK_ALERT_MS = 15 * MINUTE_MS;
+/**
+ * A link that is not sent by then is late. A first try that fails is repeated by the second sweep at the
+ * latest, so a link that only needed that is out before.
+ */
+export const NO_LINK_ALERT_MS = 15 * MINUTE_MS;
 
 // Time for the merchant to sign in again: a read after the start can still find a cancel to refund.
 const UNREAD_END_MS = 7 * 24 * HOUR_MS;

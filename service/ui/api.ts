@@ -46,6 +46,7 @@ export type BookingView = {
   deadlineAt: number;
   linkSentAt?: number;
   linkError?: string;
+  isSendingLink: boolean;
   payUrl?: string;
   isRefunding: boolean;
   /** MONEI payment ids. */
