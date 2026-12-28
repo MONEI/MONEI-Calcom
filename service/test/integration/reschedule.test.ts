@@ -281,6 +281,26 @@ describe("rows 13 and 14: the refund rule after a move", () => {
     expectOneCharge();
   });
 
+  // The host moves it before the first cutoff, and the later cutoff of the new start would refund this cancel.
+  it("keeps the first cutoff when the host moved the booking to a later day", async () => {
+    const merchant = await seedConfirmed();
+    server.calcom.reschedule("bk1", "bk2", { by: "host", start: "2027-04-01T10:00:00.000Z" });
+    await merchant.sendWebhook("bk2");
+    expect(await merchant.getBooking("bk2")).toMatchObject({
+      state: "confirmed",
+      paymentId: "pay-1",
+      start: Date.UTC(2027, 3, 1, 10),
+      refundCutoffAt: Date.UTC(2027, 1, 28, 10),
+    });
+    vi.setSystemTime(Date.UTC(2027, 2, 15, 10));
+
+    await cancel(merchant, "bk2");
+
+    expect(await merchant.getBooking("bk2")).toMatchObject({ state: "cancelled_kept" });
+    expect(listLogs("critical")).toEqual([]);
+    expectOneCharge();
+  });
+
   // The old, far cutoff would refund a cancel in the last hour.
   it("uses the cutoff of the new start when the booking moved to an earlier day", async () => {
     const merchant = await seedConfirmed();
