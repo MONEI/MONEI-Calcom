@@ -10,6 +10,8 @@ type StoredPayment = {
   amount: number;
   currency: string;
   orderId: string;
+  /** Unix seconds. */
+  expireAt?: number;
   refundedAmount?: number;
   nextAction?: { type: string; redirectUrl?: string };
 };
@@ -18,8 +20,8 @@ type Step = "create" | "read" | "cancel" | "refund" | "link";
 const paidStatuses = ["SUCCEEDED", "PARTIALLY_REFUNDED", "PAID_OUT"];
 
 /**
- * MONEI's payment endpoints with stored payments, by API key: only an unpaid payment can be cancelled
- * or mailed, and a refund takes at most what is left.
+ * MONEI's payment endpoints with stored payments, by API key: an order can be paid once, only an unpaid
+ * payment that did not expire can be cancelled or mailed, and a refund takes at most what is left.
  */
 export function mockMonei() {
   const accounts = new Map<string, { accountId: string; livemode: boolean }>();
@@ -34,6 +36,12 @@ export function mockMonei() {
     return [answered, { status: "ERROR", statusCode: answered, message: "The request was refused", requestId: "fixture" }];
   }
 
+  function expire(payment: StoredPayment) {
+    if (payment.status === "PENDING" && payment.expireAt !== undefined && Date.now() > payment.expireAt * 1000) {
+      payment.status = "EXPIRED";
+    }
+  }
+
   function answer(step: Step, act: (payment: StoredPayment, body: { amount?: number }) => number | void) {
     return async (request: Request): Promise<nock.ReplyFnResult> => {
       const [, id = ""] = /\/v1\/payments\/([^/?]+)/.exec(request.url) ?? [];
@@ -43,6 +51,7 @@ export function mockMonei() {
         const payment = payments.get(id);
         const account = accounts.get(request.headers.get("authorization") ?? "");
         if (!payment || payment.accountId !== account?.accountId) return fail(404);
+        expire(payment);
         const refused = act(payment, body);
         return typeof refused === "number" ? fail(refused) : [200, payment];
       });
@@ -53,13 +62,17 @@ export function mockMonei() {
     .persist()
     .post("/v1/payments")
     .reply(async (request: Request) => {
-      const body = (await request.clone().json()) as Pick<StoredPayment, "amount" | "currency" | "orderId">;
+      const body = (await request.clone().json()) as Pick<StoredPayment, "amount" | "currency" | "orderId" | "expireAt">;
       paymentCount += 1;
       const id = `pay-${paymentCount}`;
       return steps.run("create", { id, body }, fail, () => {
         const account = accounts.get(request.headers.get("authorization") ?? "");
         if (!account) return fail(401);
-        const { amount, currency, orderId } = body;
+        const { amount, currency, orderId, expireAt } = body;
+        const isOrderPaid = [...payments.values()].some(
+          (other) => other.accountId === account.accountId && other.orderId === orderId && paidStatuses.includes(other.status),
+        );
+        if (isOrderPaid) return fail(400);
         const payment: StoredPayment = {
           id,
           ...account,
@@ -67,6 +80,7 @@ export function mockMonei() {
           amount,
           currency,
           orderId,
+          expireAt,
           nextAction: { type: "CONFIRM", redirectUrl: `https://secure.monei.com/payments/${id}` },
         };
         payments.set(id, payment);

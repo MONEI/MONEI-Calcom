@@ -128,7 +128,7 @@ describe("row 23: the link", () => {
   it.each([
     ["Dr.Smith/Dr.Lee", "ca", "Cal.com · 1 de març 2027, 11:00 · paga abans del 1 de febr. 2027, 12:00"],
     ["https://x.es", "fr", "Cal.com · 1 mars 2027, 11:00 · payez avant le 1 févr. 2027, 12:00"],
-    ["acme.com", "pt-BR", "acme.com · 1 de mar. de 2027, 11:00 · pague até 1 de fev. de 2027, 12:00"],
+    ["acme.com", "pt-BR", "acme.com · 01/03/2027, 11:00 · pague até 01/02/2027, 12:00"],
     ["Consultation", "de", "Consultation · Mar 1, 2027, 11:00 AM · pay by Feb 1, 2027, 12:00 PM"],
   ])("describes %s in %s as %s", async (title, language, description) => {
     const { request } = await seedMerchant({ title });
@@ -975,6 +975,102 @@ describe("rows 19 to 22: payments that are not the current one", () => {
     expect(server.monei.get("pay-2").status).toBe("CANCELED");
     expect(await getPayment("pay-2")).toHaveProperty("checkPK");
     expect(server.monei.listCalls("refund")).toEqual([]);
+  });
+
+  // A paid booking declined, because only the current payment was read at the deadline.
+  it("confirms at the deadline with a replaced payment whose own row waits for its next try", async () => {
+    const { request, visitRetry, pay, getBooking, getPayment } = await seedMerchant();
+    await request("bk1");
+    server.monei.change("pay-1", { status: "EXPIRED" });
+    await visitRetry("bk1");
+    vi.setSystemTime(Date.UTC(2027, 1, 1, 10, 58));
+    server.monei.failNext("read", 503);
+    await pay("pay-1");
+
+    await sweepAfter(2 * minute);
+
+    expect(await getBooking("bk1")).toMatchObject({ state: "confirmed", paymentId: "pay-1" });
+    expect(server.monei.get("pay-2").status).toBe("CANCELED");
+    expect(await getPayment("pay-1")).not.toHaveProperty("duePK");
+    expect(server.calcom.listCalls("decline")).toEqual([]);
+    expect(server.monei.listCalls("refund")).toEqual([]);
+  });
+
+  it.each([
+    ["cannot be read", "SUCCEEDED", 503],
+    ["is still being processed", "PENDING_PROCESSING", undefined],
+  ])("does not decline at the deadline while a replaced payment %s", async (_case, status, answer) => {
+    const { request, visitRetry, getBooking } = await seedMerchant();
+    await request("bk1");
+    server.monei.change("pay-1", { status: "EXPIRED" });
+    vi.setSystemTime(Date.UTC(2027, 1, 1, 10, 30));
+    await visitRetry("bk1");
+    server.monei.change("pay-1", { status });
+    server.monei.interruptWith((step, id) => {
+      if (answer !== undefined && step === "read" && id === "pay-1") server.monei.failNext("read", answer);
+    });
+
+    await sweepAfter(30 * minute);
+    expect(await getBooking("bk1")).toMatchObject({ state: "pending" });
+    expect(server.calcom.listCalls("decline")).toEqual([]);
+    server.monei.interruptWith(undefined);
+    server.monei.change("pay-1", { status: "SUCCEEDED" });
+    await sweepAfter(5 * minute);
+
+    expect(await getBooking("bk1")).toMatchObject({ state: "confirmed", paymentId: "pay-1" });
+    expect(server.monei.listCalls("refund")).toEqual([]);
+  });
+
+  // The slot of a booking held for good.
+  it("declines after the deadline when the replaced payment is gone", async () => {
+    const { request, visitRetry, getBooking } = await seedMerchant();
+    await request("bk1");
+    server.monei.change("pay-1", { status: "EXPIRED" });
+    vi.setSystemTime(Date.UTC(2027, 1, 1, 10, 30));
+    await visitRetry("bk1");
+    server.monei.interruptWith((step, id) => {
+      if (step === "read" && id === "pay-1") server.monei.failNext("read", 404);
+    });
+
+    for (const wait of [30, 30]) await sweepAfter(wait * minute);
+    expect(await getBooking("bk1")).toMatchObject({ state: "pending" });
+    for (const wait of [20, 40, 60]) await sweepAfter(wait * minute);
+
+    expect(await getBooking("bk1")).toMatchObject({ state: "closed_unpaid" });
+    expect(listLogs("critical")).toEqual(["payment_gone"]);
+  });
+
+  // The merchant keeps the booking and gives the money back.
+  it("confirms an accepted booking with a replaced payment that succeeds after the deadline", async () => {
+    const { request, visitRetry, pay, getBooking } = await seedMerchant();
+    await request("bk1");
+    server.monei.change("pay-1", { status: "EXPIRED" });
+    await visitRetry("bk1");
+    server.calcom.setStatus("bk1", "accepted");
+    await sweepAfter(2 * hour);
+    expect(await getBooking("bk1")).toMatchObject({ state: "confirmed_unpaid", paymentId: "pay-2" });
+
+    await pay("pay-1");
+
+    expect(await getBooking("bk1")).toMatchObject({ state: "confirmed", paymentId: "pay-1" });
+    expect(server.monei.listCalls("refund")).toEqual([]);
+  });
+
+  // The last read of a replaced payment must still come: it can be paid after the decline.
+  it("declines at the deadline when the replaced payment ended too, and reads it once more later", async () => {
+    const { request, visitRetry, getBooking, getPayment } = await seedMerchant();
+    await request("bk1");
+    server.monei.change("pay-1", { status: "EXPIRED" });
+    vi.setSystemTime(Date.UTC(2027, 1, 1, 10, 30));
+    await visitRetry("bk1");
+
+    await sweepAfter(30 * minute);
+    expect(await getBooking("bk1")).toMatchObject({ state: "closed_unpaid" });
+    expect(await getPayment("pay-1")).toMatchObject({ checkSK: "0001801481400000#PAY#pay-1" });
+    server.monei.change("pay-1", { status: "SUCCEEDED" });
+    await sweepAfter(30 * minute);
+
+    expect(server.monei.get("pay-1").status).toBe("REFUNDED");
   });
 
   it("refunds a late replaced payment when the new one was paid a moment before", async () => {
