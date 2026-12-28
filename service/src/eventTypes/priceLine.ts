@@ -1,4 +1,4 @@
-import { type PageLanguage, pickCalcomLanguage } from "../language.ts";
+import { getLocale, type PageLanguage, pickCalcomLanguage } from "../language.ts";
 
 // A term that changes must stay in `priceLinePattern` with its old text: a line that is not found
 // again stays on the page beside the new one.
@@ -18,8 +18,7 @@ const leftoverPattern = /^[\s*_.]*$/;
 
 /** `amount` is in hundredths: every currency the settings take has two decimals. */
 function formatAmount(amount: number, currency: string, language: PageLanguage) {
-  // Plain `pt` is Brazilian Portuguese, which puts the symbol first.
-  const format = new Intl.NumberFormat(language === "pt" ? "pt-PT" : language, { style: "currency", currency });
+  const format = new Intl.NumberFormat(getLocale(language), { style: "currency", currency });
   // Intl puts no-break spaces around the symbol. An editor can turn them into plain ones, and the
   // line would then read as changed.
   return format.format(amount / 100).replace(/\s/g, " ");

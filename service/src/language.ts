@@ -6,6 +6,11 @@ function isPageLanguage(value: string | null | undefined): value is PageLanguage
   return pageLanguages.includes(value as PageLanguage);
 }
 
+/** The locale for `Intl`: plain `pt` is Brazilian Portuguese there, and our texts are European. */
+export function getLocale(language: PageLanguage) {
+  return language === "pt" ? "pt-PT" : language;
+}
+
 /** Our language for a language tag of Cal.com, else `en`. */
 export function pickCalcomLanguage(tag: string | undefined): PageLanguage {
   const code = tag?.split(/[-_]/)[0]?.toLowerCase();

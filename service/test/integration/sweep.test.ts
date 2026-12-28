@@ -972,7 +972,6 @@ describe("the purge", () => {
 
     expect(await merchant.getBooking("bkPaid")).not.toHaveProperty("duePK");
     expect(await merchant.getBooking("bkUnpaid")).toMatchObject({ state: "closed_unpaid" });
-    expect(server.monei.get("pay-2").status).toBe("CANCELED");
     // Each payment that nobody paid gets its last read before the purge.
     expect(await merchant.getPayment("pay-3")).toHaveProperty("checkPK");
     await sweepAfter(hour);

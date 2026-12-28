@@ -67,7 +67,7 @@ Read a booking under its chain lock with `bookings.findLive`, not `bookings.get`
 
 - Read the payment before the booking, and act on neither from a payload. A paid booking is never closed or declined.
 - "Try again" makes a payment only after the current one ended, and at most 10 for a chain (`paymentCount`). Decide with `buildPage` after the last read, right before the create.
-- End a payment before a decline. When MONEI refuses the cancel, read it again: the booker can have paid.
+- End a payment before a decline. When MONEI refuses the cancel, read it again: the booker can have paid. Then read each replaced payment that still has work (`findLatePayment`): a paid one pays for the booking, and one that is in progress, or whose read failed, stops the decline until the next try. One that is gone does not.
 - Read a payment before each refund, and refund only what is left. A refund that got no answer may have worked.
 - A payment that ends unpaid, or is replaced, keeps one last read. A late success is paid back, unless the booking still waits for its money: then it pays for it.
 - A cancel time comes only from a booking that Cal.com shows as cancelled (`computeCancelTime`), never from a 404. The arrival of a cancel webhook counts for that time also when the read right after it shows no cancel. One more read comes an hour after the webhook, and a read from then on that shows no cancel ends it (`findUnseenCancel`).

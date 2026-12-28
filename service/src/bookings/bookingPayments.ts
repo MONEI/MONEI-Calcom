@@ -90,7 +90,7 @@ class RowChangedError extends Error {
   override name = "RowChangedError";
 }
 
-function hasWork({ duePK, checkPK }: BookingRow) {
+function hasWork({ duePK, checkPK }: Pick<BookingRow, "duePK" | "checkPK">) {
   return duePK !== undefined || checkPK !== undefined;
 }
 
@@ -570,10 +570,35 @@ export function createBookingPayments({
       await savePaid(run);
       return followBooking(run);
     }
+    const late = await findLatePayment(run);
+    if (late === "in_progress") return postpone(run);
+    if (late) return takeLatePayment(run, late.paymentRow, late.payment);
     const booking = await readBooking(run);
     // Our decline would turn a booker's cancel into a rejection.
     if (!booking || booking.rescheduledToUid !== undefined || !isWaiting(booking)) return followBooking(run);
     return decline(run, run.row.linkSentAt === undefined ? "no_link" : "unpaid");
+  }
+
+  /**
+   * A replaced payment that pays for the booking after all, while its own row still waits for a try. A
+   * failed read is thrown: until each one is read, nobody knows that the booking is unpaid. The hour of a
+   * 404 counts from the read of the payment's own row, which must keep its time.
+   */
+  async function findLatePayment(run: Run) {
+    const { connection, row } = run;
+    if ((row.paymentCount ?? 0) < 2) return undefined;
+    let isInProgress = false;
+    for (const paymentRow of await payments.list(row.connectionId)) {
+      const isReplaced = paymentRow.chainId === row.chainId && paymentRow.paymentId !== row.paymentId;
+      const isOpen = hasWork(paymentRow) && paymentRow.refund === undefined;
+      if (!isReplaced || !isOpen || !isOfAccount(paymentRow, connection)) continue;
+      const payment = await readPayment(run, paymentRow);
+      if (!payment || !(await isOurPayment(payment, run))) continue;
+      const state = readPaymentState(payment);
+      if (state === "paid") return { paymentRow, payment };
+      isInProgress ||= state === "in_progress";
+    }
+    return isInProgress ? "in_progress" : undefined;
   }
 
   async function decline(run: Run, reason: Parameters<typeof getDeclineReason>[0]) {
@@ -800,7 +825,7 @@ export function createBookingPayments({
         await savePaid(run, paymentRow);
         return settleBooking(run);
       }
-      if (row.state === "pending") {
+      if (isAwaitingPayment(row.state)) {
         await readCurrentPayment(run);
         const outcome = await cancelPayment(run);
         if (outcome === "in_progress") return postponePayment(run, paymentRow, { isUrgent: true });

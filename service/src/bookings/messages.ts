@@ -1,4 +1,4 @@
-import type { PageLanguage } from "../language.ts";
+import { getLocale, type PageLanguage } from "../language.ts";
 
 const MAX_TITLE_LENGTH = 100;
 
@@ -41,10 +41,10 @@ const texts: Record<PageLanguage, { payBy: string } & Record<DeclineReason, stri
 function formatTime(time: number, language: PageLanguage, timeZone: string) {
   const options = { dateStyle: "medium", timeStyle: "short" } as const;
   try {
-    return new Intl.DateTimeFormat(language, { ...options, timeZone }).format(time);
+    return new Intl.DateTimeFormat(getLocale(language), { ...options, timeZone }).format(time);
   } catch {
     // Cal.com passes on the time zone that the booking request had.
-    return `${new Intl.DateTimeFormat(language, { ...options, timeZone: "UTC" }).format(time)} UTC`;
+    return `${new Intl.DateTimeFormat(getLocale(language), { ...options, timeZone: "UTC" }).format(time)} UTC`;
   }
 }
 
