@@ -308,37 +308,37 @@ describe("row 24: the mail limits", () => {
   const bookFor = (email: string) => ({ attendees: [{ email, timeZone: "Europe/Madrid", language: "en" }] });
 
   // Too many mails to one address, which can belong to someone who never booked.
-  it("declines the 6th booking of one address in a day, on this connection only", async () => {
+  it("declines the 21st booking of one address in a day, on this connection only", async () => {
     const first = await seedMerchant({ mode: "live" });
     const second = await seedMerchant({ mode: "live" });
     const addresses = ["ana@example.com", "Ana+1@example.com", "ana+2@example.com", "ANA@example.com", "ana@Example.com"];
-    for (const [index, email] of addresses.entries()) await first.request(`bk${index}`, bookFor(email));
-    expect(server.monei.listCalls("link")).toHaveLength(5);
+    for (let count = 0; count < 20; count += 1) await first.request(`bk${count}`, bookFor(addresses[count % 5]!));
+    expect(server.monei.listCalls("link")).toHaveLength(20);
 
-    await first.request("bk6", bookFor("ana+6@example.com"));
+    await first.request("bk21", bookFor("ana+6@example.com"));
 
-    expect(await first.getBooking("bk6")).toMatchObject({ state: "closed_unpaid" });
-    expect((await first.getBooking("bk6"))?.paymentId).toBeUndefined();
+    expect(await first.getBooking("bk21")).toMatchObject({ state: "closed_unpaid" });
+    expect((await first.getBooking("bk21"))?.paymentId).toBeUndefined();
     expect(server.calcom.getBodies("decline")).toEqual([
       { reason: "No more payment links can be sent today. Book again tomorrow." },
     ]);
-    expect(server.monei.listCalls("create")).toHaveLength(5);
+    expect(server.monei.listCalls("create")).toHaveLength(20);
     expect(listLogs("critical")).toEqual([]);
 
     await second.request("bkOther", bookFor("ana@example.com"));
-    expect(server.monei.listCalls("link")).toHaveLength(6);
+    expect(server.monei.listCalls("link")).toHaveLength(21);
     await sweepAfter(24 * hour);
     await first.request("bkTomorrow", bookFor("ana@example.com"));
-    expect(server.monei.listCalls("link")).toHaveLength(7);
+    expect(server.monei.listCalls("link")).toHaveLength(22);
   });
 
-  // A test link goes to the merchant, who tries more than 5 times.
-  it("sends the 6th link of one address on a test connection", async () => {
+  // A test link goes to the merchant, who tries more than 20 times.
+  it("sends the 21st link of one address on a test connection", async () => {
     const { request } = await seedMerchant();
 
-    for (let count = 1; count <= 6; count += 1) await request(`bk${count}`);
+    for (let count = 1; count <= 21; count += 1) await request(`bk${count}`);
 
-    expect(server.monei.listCalls("link")).toHaveLength(6);
+    expect(server.monei.listCalls("link")).toHaveLength(21);
   });
 
   // A booking declined with a payment that can still be paid, or an alarm for each booker.
@@ -543,6 +543,21 @@ describe("rows 5, 6, 7, 15 and 17: an unpaid booking", () => {
 
     expect(server.calcom.getBodies("decline")).toEqual([{ reason: "No hemos recibido el pago a tiempo." }]);
     expect(server.monei.get("pay-1").status).toBe("CANCELED");
+    expect(await getBooking("bk1")).toMatchObject({ state: "closed_unpaid" });
+  });
+
+  // A booker who reads that they did not pay, and never got a link.
+  it("tells the booker when no link could be sent until the deadline", async () => {
+    const { request, getBooking } = await seedMerchant();
+    server.monei.failEvery("link", 400);
+
+    await request("bk1");
+    await sweepAfter(5 * minute);
+    await sweepAfter(2 * hour);
+
+    expect(server.calcom.getBodies("decline")).toEqual([
+      { reason: "No hemos podido enviarte el enlace de pago. Contacta con quien ofrece la cita." },
+    ]);
     expect(await getBooking("bk1")).toMatchObject({ state: "closed_unpaid" });
   });
 

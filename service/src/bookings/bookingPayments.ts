@@ -573,7 +573,7 @@ export function createBookingPayments({
     const booking = await readBooking(run);
     // Our decline would turn a booker's cancel into a rejection.
     if (!booking || booking.rescheduledToUid !== undefined || !isWaiting(booking)) return followBooking(run);
-    return decline(run, "unpaid");
+    return decline(run, run.row.linkSentAt === undefined ? "no_link" : "unpaid");
   }
 
   async function decline(run: Run, reason: Parameters<typeof getDeclineReason>[0]) {

@@ -165,7 +165,7 @@ No checkboxes. exec does not run it. Do it in a session with Aside, write each a
   - **Redirect (Task 21):** on Cal.com plans that allow it, the booker also lands on the payment page right after booking. Everything works without it.
 - **Mail content and limits** (a booking form is public, so the address is not verified):
   - Our text in the mail is only the event type title, the start and the pay-by time. Never the booker's name, notes or the booking title. MONEI's template adds the booker's email address, the order id, the amount and the date.
-  - Limits per connection and UTC day: 100 links, and 5 per address. Over a limit, a new booking is declined at once and no mail is sent. In test mode there is no address limit, because MONEI mails only the account admin.
+  - Limits per connection and UTC day: 100 links, and 20 per address. Over a limit, a new booking is declined at once and no mail is sent. In test mode there is no address limit, because MONEI mails only the account admin.
 - **The webhook is only a trigger.** Every decision comes from `GET /v2/bookings/{uid}` with the merchant's token. We never act on payload fields.
 - **A reschedule keeps one payment (approved: support it).** Each booking row belongs to a chain (`chainId` = the uid of the first booking). A reschedule moves the chain to the new uid: no new charge, no refund. A payment covers only bookings of the same event type and host: when the new booking is of another one, the old one ends by its own refund rule, and the new one is treated like every new booking. The refund cutoff and the unpaid deadline belong to the chain, so a reschedule never extends them.
 - **Snapshots (approved):** on creation, each booking row copies the price, the currency and the refund cutoff from `ET#`. Later edits, or turning MONEI off, never change what a booker paid under.
@@ -183,11 +183,11 @@ No checkboxes. exec does not run it. Do it in a session with Aside, write each a
 - **Key change (approved):** a MONEI key of another account or mode is refused while the connection has open bookings.
 - **v1:** personal event types only. Team, seated and recurring types are greyed out, and so are types that take money through another app (`metadata.apps` with a price, or the type's own `price`; an app without a price is fine).
 - **No host-cancel refund:** we do not read who cancelled, so a host cancel follows the refund rule like any other. The host refunds from the MONEI dashboard.
+- **A booking without an online payment:** the merchant confirms it in Cal.com before the deadline (`confirmed_unpaid`), for example for cash. We never cancel it, and the booker can still pay until the deadline.
 - **Known flaws, accepted:**
   - The booker gets Cal.com's "request submitted" email, then ours with the link.
   - A crash between the send and its record sends the same link twice.
   - In test mode the link reaches only the MONEI account admin, so a test booking must use that address.
-  - A host can confirm an unpaid booking by hand (`confirmed_unpaid`). We never cancel it.
   - A connection in `needs_reconnect` cannot call Cal.com, so its slots stay held until the merchant signs in again. While it has open rows or an event type that is on, the alarm fires once a day.
   - A payment keeps the description that it was made with. After a move of an unpaid booking, the payment page shows the first date and pay-by time; the payment counts for the new booking.
   - When Cal.com does not show an earlier booking of a reschedule, or after more than 10 reschedules that no webhook told us, the walk cannot find its chain, so the new booking asks for its own payment. `critical` tells support when a paid booking of the same event type can be the lost one.
@@ -318,7 +318,7 @@ No checkboxes. exec does not run it. Do it in a session with Aside, write each a
 | 3 | `pending` | current payment `SUCCEEDED` | — | `paid` (due now) |
 | 4 | `pending` | booking `rescheduledToUid`, payment not `SUCCEEDED` | create the new uid's row `pending` with the same payment and `linkSentAt`; move `PAY#.uid`. The emailed link stays valid | `moved` |
 | 5 | `pending` | booking `cancelled`/`rejected`, payment not `SUCCEEDED` | cancel the `PENDING` payment (its `PAY#` then follows row 21, as in rows 6 and 17) | `closed_unpaid` |
-| 6 | `pending` | past `deadlineAt`, payment not `SUCCEEDED`, booking `pending` | cancel the `PENDING` payment, read the booking again, decline only if still `pending` | `closed_unpaid` |
+| 6 | `pending` | past `deadlineAt`, payment not `SUCCEEDED`, booking `pending` | cancel the `PENDING` payment, read the booking again, decline only if still `pending`. The reason says that the payment did not come in time, or, when no link went out, that we could not send it | `closed_unpaid` |
 | 7 | `pending` | past `deadlineAt`, booking `accepted` (host confirmed by hand) | — | `confirmed_unpaid` (check) |
 | 8 | `paid` or `confirmed` | booking `pending` | confirm, then read again in the normal read order: `rescheduledToUid` → row 10 under the same lock; `accepted` → stays `confirmed`; `cancelled`/`rejected` → from `paid` row 11, from `confirmed` (a moved booking) rows 12-14, with `critical` | `confirmed` (check) |
 | 9 | `paid` | booking `accepted` | no confirm call | `confirmed` (check) |
@@ -705,7 +705,7 @@ It must reach production before the first live `calcom` key exists.
   - [x] row 23, content: the link request has `channel: EMAIL`, the attendee's email and language; `createPayment` gets no `customer.name` and no phone. A booker name and a booking title with a sentence and a link in them appear in neither request. `expireAt` is the literal Unix seconds of the deadline. The titles `Dr.Smith/Dr.Lee` and `https://x.es` are replaced, `acme.com` stays. Bugs caught: unverified text in a MONEI mail; every payment of a type refused for its title, or for milliseconds
   - [x] row 23, failure: the link call times out; the next sweep sends the same payment's link and makes no second payment. A payment created but not mailed (the process stopped) that reads `EXPIRED` in the next run is replaced and its link sent, with the counters unchanged. `createPayment` that answers `FAILED`, or 400, makes no link call and keeps the reason on the row; so does a 4xx of the link call. A booking the host accepts before the link is sent still gets it. 15 minutes without a link logs `critical` once on a live connection and never on a test one. Bugs caught: two payments for one booking; a booker declined who never got a link, with nobody told
   - [x] row 23, slow APIs: the Cal.com read and `createPayment` take 6 s each; the webhook answers 200 within 15 s with no link call in that request, and the sweep sends the link. Bug caught: Cal.com times out, delivers four times and drops the event
-  - [x] row 24: the 6th booking of one address in a day (`Ana+1@…` and `ana+2@…` count as one) and the 101st of a connection are declined with no payment and no mail (when the host has already accepted, the row ends `confirmed_unpaid`); the 101st and 102nd log one `critical` together. A second connection still sends, the next UTC day works again, and a test connection sends the 6th. A link that timed out as the 100th is sent again, not declined. Bugs caught: too many mails to one address; one busy merchant blocking the others; a booking declined with a live payment
+  - [x] row 24: the 21st booking of one address in a day (`Ana+1@…` and `ana+2@…` count as one) and the 101st of a connection are declined with no payment and no mail (when the host has already accepted, the row ends `confirmed_unpaid`); the 101st and 102nd log one `critical` together. A second connection still sends, the next UTC day works again, and a test connection sends the 21st. A link that timed out as the 100th is sent again, not declined. Bugs caught: too many mails to one address; one busy merchant blocking the others; a booking declined with a live payment
   - [x] deadline: a booking first seen by the scan 3 hours after it was made has a full 2 hours; one that starts in 40 minutes is due at its `start`. Bugs caught: a booker declined before the mail arrives; a slot held past the meeting
   - [x] row 3: a `SUCCEEDED` result while the lock is held puts the `PAY#` in `due`, and the next sweep confirms the booking. Bug caught: a paid booking left unconfirmed until the deadline
   - [x] rows 5/17 with a paid race: the booking reads `cancelled` while the current payment is already `SUCCEEDED` (callback held). The payment ends `refunding`, not `closed_unpaid` with the money kept. Bug caught: a paid booking closed as unpaid and never refunded
@@ -903,7 +903,7 @@ As built:
   - the booker pays from a link sent by email, within 2 hours; then the booking is declined
   - the mail limits; in test mode the link reaches only the MONEI account admin
   - Cal.com's "request" email
-  - do not confirm unpaid bookings by hand
+  - to accept a booking without an online payment, confirm it in Cal.com before the deadline
   - a reschedule keeps the payment and the first refund cutoff, when the new booking is of the same event type. Else the first booking counts as cancelled, and the new one needs its own payment
   - late payments are refunded
   - disconnect restores the event types

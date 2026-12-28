@@ -4,7 +4,7 @@ import { getConnectionPartition, type Mode, rowPrefixes, type RowWrite } from ".
 import type { AppTable } from "./table.ts";
 
 const CONNECTION_LIMIT = 100;
-const ADDRESS_LIMIT = 5;
+const ADDRESS_LIMIT = 20;
 const KEEP_SECONDS = 2 * 24 * 60 * 60;
 
 /** One mailbox can write its address in several ways: a +tag and the case do not count. */
