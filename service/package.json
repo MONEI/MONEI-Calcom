@@ -17,7 +17,7 @@
     "@types/aws-lambda": "^8.10.164",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
-    "axios": "1.21.1",
+    "axios": "1.22.0",
     "esbuild": "0.28.2",
     "nock": "^15.0.7",
     "serverless": "npm:osls@4.9.0",
