@@ -281,7 +281,7 @@ describe("rows 13 and 14: the refund rule after a move", () => {
     expectOneCharge();
   });
 
-  // The host moves it before the first cutoff, and the later cutoff of the new start would refund this cancel.
+  // A refund rule that starts again when the host moves the booking would refund a cancel after the first cutoff.
   it("keeps the first cutoff when the host moved the booking to a later day", async () => {
     const merchant = await seedConfirmed();
     server.calcom.reschedule("bk1", "bk2", { by: "host", start: "2027-04-01T10:00:00.000Z" });
