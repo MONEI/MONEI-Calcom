@@ -292,8 +292,13 @@ export function EventTypes({
       <p>
         When payments are on, a new booking holds its time and waits. MONEI sends the booker a payment link by email. We
         confirm the booking when it is paid. The booker must pay within 2 hours, or by the start of the booking when that
-        is sooner. After that, we decline an unpaid booking. Do not confirm an unpaid booking or move it to another time
-        yourself: it is then confirmed even when nobody pays.
+        is sooner. After that, we decline an unpaid booking.
+      </p>
+      <p>
+        To accept a booking without an online payment, for example for cash, confirm it in Cal.com before the time to pay
+        ends. It then stays confirmed. The booker can still pay online until that time ends. If the booker moves it to
+        another time before then, confirm it again. A booking that you move yourself also stays confirmed, even when
+        nobody pays.
       </p>
       {!hasMoneiKey && <p className="note">Connect MONEI first. Then you can turn on payments.</p>}
       <ListState name="event types" error={error} isLoading={isLoading} isLoaded={list !== undefined} onReload={() => void reload()} />

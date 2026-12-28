@@ -51,7 +51,7 @@ function listProblems(booking: BookingView, mode?: Mode) {
     problems.push(`The booker did not get the payment link.${reason}${testHint} We try again until the time to pay is over.${advice}`);
   }
   if (state === "confirmed_unpaid" && start > Date.now()) {
-    problems.push("This booking was confirmed or moved before it was paid, so we keep it. Send the booker a payment link from your MONEI dashboard, or cancel the booking in Cal.com. This page does not show that payment, and your refund rule does not apply to it. After a reschedule, Cal.com can ask you to confirm the new time.");
+    problems.push("This booking was confirmed or moved before it was paid, so we keep it. If the booker pays you another way, you have nothing to do. Else send the booker a payment link from your MONEI dashboard, or cancel the booking in Cal.com. This page does not show that payment, and your refund rule does not apply to it. After a reschedule, Cal.com can ask you to confirm the new time.");
   }
   return problems;
 }

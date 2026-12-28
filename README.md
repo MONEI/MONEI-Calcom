@@ -67,16 +67,16 @@ The [merchant guide](https://docs.monei.com/bookings/cal-com/) has all the detai
 - **Your own personal event types only.** Not team event types, event types with seats, recurring ones, ones that have a price or a payment app in Cal.com, or ones that do not require the email address of the booker.
 - **2 hours to pay**, or until the start of the booking when that is sooner.
 - **At most 10 payments for a booking**, reschedules included.
-- **At most 100 payment links a day** for a Cal.com account, and 5 a day to one email address in live mode. Above a limit, the connector declines the new booking. A day starts at 00:00 UTC.
+- **At most 100 payment links a day** for a Cal.com account, and 20 a day to one email address in live mode. Above a limit, the connector declines the new booking. A day starts at 00:00 UTC.
 - **Card, Bizum, Apple Pay and Google Pay**, in EUR, USD, GBP, CHF, SEK, DKK or PLN. Bizum works in EUR only. The methods and the currency must be active in your MONEI account.
 - **In test mode, MONEI sends the link only to the admin of your MONEI account.** Other bookers cannot pay, and their bookings are declined.
-- **Do not confirm an unpaid booking yourself.** It then stays confirmed, also when nobody pays.
+- **To accept a booking without an online payment**, for example for cash, confirm it in Cal.com before the time to pay ends. It then stays confirmed, and the booker can still pay online until that time ends. If the booker moves it to another time before then, confirm it again. A booking that you move yourself also stays confirmed, even when nobody pays.
 - **Cancel a booking, do not delete it.** The connector does not refund a confirmed booking that you delete.
 - **The refund rule also applies when you cancel.** To give the money back outside the rule, refund the payment in the MONEI Dashboard.
-- **After a reschedule, the last time for a refund is the earlier one** of the old and the new booking.
+- **After a reschedule, the last time for a refund is the earlier one** of the old and the new booking, also when you move the booking yourself. You can still refund it yourself, as above.
 - **A refund can take up to a day when payments are off.** This is so after you turn them off or disconnect, and when the connector turned them off because the event type cannot take payments any more.
 - **One MONEI account for each Cal.com account.** You can change the account or the mode only when no booking or refund is open.
-- **Keep the MONEI API key after a disconnect**, until your last paid booking is over. The connector needs it for refunds. It deletes the data of the connection after 30 days, or later while a booking or a refund is open.
+- **Keep the MONEI API key after a disconnect**, until your last paid booking is over. The connector needs it for refunds. It keeps its access to Cal.com and the data of the connection for 30 days, or longer while a booking or a refund is open.
 - **Revoke old MONEI keys yourself.** Each Connect with MONEI creates a new API key named "Cal.com". The connector cannot revoke keys.
 - **The settings page is in English.** The payment email and our pages for the booker are in Spanish, Catalan, English, French or Portuguese.
 
