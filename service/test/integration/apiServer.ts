@@ -136,7 +136,7 @@ export function useApiServer() {
     const moneiAccountId = `acct-${randomUUID()}`;
     const { connectionId, calcomUserId } = await seedSignIn();
     mockAllowed(moneiAccountId);
-    const refusal = await attachMoneiKey(ctx, { connectionId, moneiKey, mode: "test" }, new Deadline(15_000));
+    const { refusal } = await attachMoneiKey(ctx, { connectionId, moneiKey, mode: "test" }, new Deadline(15_000));
     if (refusal) throw new Error(refusal.error);
     return { connectionId, calcomUserId, moneiAccountId };
   }

@@ -611,7 +611,7 @@ It must reach production before the first live `calcom` key exists.
   
   Connect with MONEI (Task 16) uses it too.
 
-  As built: `attachMoneiKey(ctx, {connectionId, moneiKey, mode}, deadline)` returns the refusal to show (`{status, error}`), or undefined when the key is stored; a MONEI outage is thrown. `hasOpenRows` is `connections.readOpenRows(connectionId)`, which returns `{connection, hasOpenRows}` with the connection as it was before the check.
+  As built: `attachMoneiKey(ctx, {connectionId, moneiKey, mode}, deadline)` returns `{refusal}` with the refusal to show (`{status, error}`), or `{hasOlderKey}` when the key is stored: whether the save replaced a key. A MONEI outage is thrown. `hasOpenRows` is `connections.readOpenRows(connectionId)`, which returns `{connection, hasOpenRows}` with the connection as it was before the check.
 - [x] `PUT /api/connection/key` (session, `writeGuard`) takes a pasted `pk_live_`/`pk_test_` key. `GET /api/connection` returns the status, the mode and whether a key is set
 - [x] test: a key of another account is refused when a `confirmed` booking with a future `start` exists, and also when only a `PAY#` is `refunding`. In both cases the stored key is unchanged. The same account with a new key is accepted. A key of another account is accepted when the only bookings are `confirmed` rows past `start` that left `check`. Bugs caught: refunds and late callbacks read with the wrong MONEI account; a key change blocked for good by old bookings
 - [x] test: a key that MONEI refuses stores nothing. Bug caught: a connection that looks ready but fails every payment

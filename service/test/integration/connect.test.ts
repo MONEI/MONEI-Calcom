@@ -5,7 +5,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { mockAllowed, useApiServer } from "./apiServer.ts";
 import { bookingFields } from "./rows.ts";
 
-const { ctx, table, call, connections, seedSignIn, seedConnection, buildCookie } = useApiServer();
+const { ctx, table, call, connections, patchConnection, seedSignIn, seedConnection, buildCookie } = useApiServer();
 
 const broker = "https://oauth.monei.com";
 const redirectUri = "https://app.example.test/api/connect/callback";
@@ -16,6 +16,9 @@ const unusedLiveKey =
   "MONEI created the &quot;Cal.com&quot; API key mk_live_…5678, and this connection does not use it. Revoke it in MONEI (Settings → API Access).";
 const unusedTestKey =
   "MONEI created the &quot;Cal.com&quot; API key mk_test_…1234, and this connection does not use it. Revoke it in MONEI (Settings → API Access).";
+const firstLiveKey = "This connection now uses the &quot;Cal.com&quot; API key mk_live_…5678.";
+const replacedKey =
+  "This connection now uses the &quot;Cal.com&quot; API key mk_test_…1234. Revoke its older &quot;Cal.com&quot; key, if it had one, in MONEI (Settings → API Access).";
 const possibleKey = "MONEI can have created a &quot;Cal.com&quot; API key that no connection uses.";
 
 afterEach(() => {
@@ -88,11 +91,50 @@ it("stores the chosen mode's key on the connection that started Connect, and on 
   expect(await connections.get(other.connectionId)).toEqual(otherBefore);
   const html = await response.text();
   expect(html).toContain("Connected in live mode.");
+  expect(html).toContain(firstLiveKey);
+  expect(html).not.toContain("Revoke its older");
   expect(html).toContain(unusedTestKey);
   expect(html).not.toContain(unusedLiveKey);
   expect(response.headers.getSetCookie()).toEqual([
     `__Host-calcom-connect-monei-${state}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax`,
   ]);
+});
+
+// Else the replaced key stays active in MONEI, and nobody tells the merchant.
+it("asks to revoke the older key when Connect replaced one", async () => {
+  const { connectionId } = await seedConnection();
+  const { state, cookie } = await start(connectionId, "test");
+  mockExchange({ test: offerKey(testKey, "acct-replace") });
+  mockAllowed("acct-replace");
+
+  const response = await callback(state, cookie);
+
+  expect(response.status).toBe(200);
+  expect(await response.text()).toContain(replacedKey);
+});
+
+// A read before the save shows no key, and the key of the other Connect would stay active.
+it("asks to revoke the key that another Connect stored right before the save", async () => {
+  const { connectionId } = await seedSignIn();
+  const { state, cookie } = await start(connectionId, "test");
+  mockExchange({ test: offerKey(testKey, "acct-race") });
+  mockAllowed("acct-race");
+  const racedKey = await ctx.secrets.encrypt("mk_test_raced_key");
+  const client = table.getDocumentClient();
+  const send = client.send.bind(client) as (command: unknown) => Promise<unknown>;
+  let isRaced = false;
+  vi.spyOn(client, "send").mockImplementation((async (command: unknown) => {
+    if (command instanceof UpdateCommand && !isRaced) {
+      isRaced = true;
+      await patchConnection(connectionId, { moneiKey: racedKey, moneiAccountId: "acct-race", mode: "test" });
+    }
+    return send(command);
+  }) as typeof client.send);
+
+  const response = await callback(state, cookie);
+
+  expect(response.status).toBe(200);
+  expect(await response.text()).toContain(replacedKey);
 });
 
 // A form on another site would put the merchant's browser into a Connect flow.

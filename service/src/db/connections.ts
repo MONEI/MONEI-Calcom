@@ -19,7 +19,12 @@ import {
 import type { Condition } from "dynamodb-toolbox";
 import type { ExecuteTransactWriteInput } from "dynamodb-toolbox/entity/actions/transactWrite";
 import { z } from "zod";
-import { readFailedConditions, retryTransactionConflict, writeIfConditionHolds } from "./conflicts.ts";
+import {
+  hasFailedCondition,
+  readFailedConditions,
+  retryTransactionConflict,
+  writeIfConditionHolds,
+} from "./conflicts.ts";
 import type { AppTable } from "./table.ts";
 
 /** Connection ids are random UUIDs (`signIn`). */
@@ -326,26 +331,37 @@ export function createConnections(table: AppTable) {
       ]);
       return { connection, hasOpenRows: found.includes(true) };
     },
-    /** Stores a verified MONEI key (a ciphertext), unless work came in since `keySeq` was read. */
+    /**
+     * Stores a verified MONEI key (a ciphertext), unless work came in since `keySeq` was read. `hasOlderKey`:
+     * the write replaced a key. It is also true when the client sent a write again that had worked.
+     */
     async setMoneiKey(
       connectionId: string,
       keySeq: number,
       fields: { moneiKey: string; moneiAccountId: string; mode: Mode },
     ) {
-      return writeIfConditionHolds(() =>
-        entity
-          .build(UpdateItemCommand)
-          .item({ ...getConnectionKey(connectionId), ...fields })
-          .options({
-            condition: {
-              and: [
-                { attr: "keySeq", eq: keySeq },
-                { attr: "disconnectedAt", exists: false },
-              ],
-            },
-          })
-          .send(),
-      );
+      try {
+        const { Attributes } = await retryTransactionConflict(() =>
+          entity
+            .build(UpdateItemCommand)
+            .item({ ...getConnectionKey(connectionId), ...fields })
+            .options({
+              // Another Connect can store a key after any read before this write.
+              returnValues: "UPDATED_OLD",
+              condition: {
+                and: [
+                  { attr: "keySeq", eq: keySeq },
+                  { attr: "disconnectedAt", exists: false },
+                ],
+              },
+            })
+            .send(),
+        );
+        return { hasOlderKey: Attributes?.moneiKey !== undefined };
+      } catch (error) {
+        if (hasFailedCondition(error)) return "unchanged";
+        throw error;
+      }
     },
     /** The tokens and the MONEI key stay: open bookings and refunds still need them. */
     async disconnect(connectionId: string) {

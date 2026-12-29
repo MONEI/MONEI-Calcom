@@ -85,7 +85,7 @@ it("stores the scoped key of Connect with MONEI", async () => {
   const { connectionId } = await seedSignIn();
   mockAllowed("acct-scoped");
 
-  const refusal = await attachMoneiKey(
+  const { refusal } = await attachMoneiKey(
     ctx,
     { connectionId, moneiKey: "mk_test_scoped_key", mode: "test" },
     new Deadline(15_000),
@@ -246,7 +246,7 @@ it("does not store a key on a disconnected connection", async () => {
   await patchConnection(connectionId, { disconnectedAt: 1_796_860_800_000 });
   mockAllowed("acct-late");
 
-  const refusal = await attachMoneiKey(
+  const { refusal } = await attachMoneiKey(
     ctx,
     { connectionId, moneiKey: "mk_test_late_key", mode: "test" },
     new Deadline(15_000),
