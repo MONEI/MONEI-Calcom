@@ -96,15 +96,17 @@ export async function completeConnect(
   }
 
   const moneiKey = offered.apiKey;
+  let hasOlderKey: boolean;
   try {
-    const refusal = await attachMoneiKey(ctx, { connectionId, moneiKey, mode }, deadline);
-    if (refusal) {
+    const attached = await attachMoneiKey(ctx, { connectionId, moneiKey, mode }, deadline);
+    if (attached.refusal) {
       return {
         state: "refused",
-        status: refusal.status,
-        messages: [refusal.error, ...describeUnusedKeys(modes)],
+        status: attached.refusal.status,
+        messages: [attached.refusal.error, ...describeUnusedKeys(modes)],
       };
     }
+    hasOlderKey = attached.hasOlderKey;
   } catch (error) {
     log("error", "connect_callback_failed", { connectionId }, error);
     return {
@@ -122,7 +124,7 @@ export async function completeConnect(
     status: 200,
     messages: [
       `Connected in ${mode} mode.`,
-      describeConnectedKey(mode, moneiKey),
+      describeConnectedKey(mode, moneiKey, { hasOlderKey }),
       ...describeUnusedKeys(otherModes),
     ],
   };

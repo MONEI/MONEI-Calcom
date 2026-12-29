@@ -30,8 +30,11 @@ export function describeUnsavedKey(mode: Mode, apiKey: string) {
   return `After you connect, revoke the "Cal.com" API key ${maskKey(mode, apiKey)} in MONEI (Settings → API Access).`;
 }
 
-export function describeConnectedKey(mode: Mode, apiKey: string) {
-  return `This connection now uses the "Cal.com" API key ${maskKey(mode, apiKey)}. Revoke its older "Cal.com" key, if it had one, in MONEI (Settings → API Access).`;
+/** "If it had one", as the replaced key can be a pasted one with another name. */
+export function describeConnectedKey(mode: Mode, apiKey: string, { hasOlderKey }: { hasOlderKey: boolean }) {
+  const connected = `This connection now uses the "Cal.com" API key ${maskKey(mode, apiKey)}.`;
+  if (!hasOlderKey) return connected;
+  return `${connected} Revoke its older "Cal.com" key, if it had one, in MONEI (Settings → API Access).`;
 }
 
 export const possibleKeyHint =

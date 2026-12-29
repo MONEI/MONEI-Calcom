@@ -46,7 +46,8 @@ export async function updateMoneiKey(request: Request, ctx: AppContext, { connec
   const mode = readPastedKeyMode(moneiKey);
   if (!mode) return fail(400, "Use a MONEI API key that starts with pk_test_ or pk_live_.");
   try {
-    return respondOutcome(await attachMoneiKey(ctx, { connectionId, moneiKey, mode }, createRequestDeadline()));
+    const { refusal } = await attachMoneiKey(ctx, { connectionId, moneiKey, mode }, createRequestDeadline());
+    return respondOutcome(refusal);
   } catch (error) {
     return failUpstream("monei_key_update_failed", { connectionId }, error);
   }
