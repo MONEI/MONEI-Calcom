@@ -7,7 +7,7 @@
     "@aws-sdk/client-dynamodb": "^3.1169.0",
     "@aws-sdk/client-ssm": "^3.1179.0",
     "@aws-sdk/lib-dynamodb": "^3.1169.0",
-    "@monei-js/node-sdk": "3.13.0",
+    "@monei-js/node-sdk": "3.15.0",
     "dynamodb-toolbox": "2.11.2",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

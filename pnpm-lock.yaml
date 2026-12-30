@@ -219,8 +219,8 @@ importers:
         specifier: ^3.1169.0
         version: 3.1187.0(@aws-sdk/client-dynamodb@3.1187.0)
       '@monei-js/node-sdk':
-        specifier: 3.13.0
-        version: 3.13.0(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)
+        specifier: 3.15.0
+        version: 3.15.0(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)
       dynamodb-toolbox:
         specifier: 2.11.2
         version: 2.11.2(@aws-sdk/client-dynamodb@3.1187.0)(@aws-sdk/lib-dynamodb@3.1187.0(@aws-sdk/client-dynamodb@3.1187.0))(@aws-sdk/util-dynamodb@3.996.10(@aws-sdk/client-dynamodb@3.1187.0))(zod@4.6.7)
@@ -640,8 +640,8 @@ packages:
   '@jridgewell/trace-mapping@0.3.31':
     resolution: {integrity: sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw==}
 
-  '@monei-js/node-sdk@3.13.0':
-    resolution: {integrity: sha512-IrCr7chDVBUNX+6r/bWnBTBDBarElG7u7o5MaSyhKDNmu0bSixUwsgSXtJnWxQJrf7gcXQJMJD320bgFyFQAtw==}
+  '@monei-js/node-sdk@3.15.0':
+    resolution: {integrity: sha512-Rw1Bm6aPA1/voeynl96q+puLS3Sj73rSemOfgKdm1Rby2LvUl/SU4PLAcwJNRgggXm3gQZHbxyYg5Sndz150MQ==}
 
   '@mswjs/interceptors@0.45.15':
     resolution: {integrity: sha512-/coXOxUYnMMs9qo89dvi7wi+H8KZScaCxM5I7M66Sy6ftIYrHsoO5XbHr3Y598ybwHhKgZhy5NjHg7lPvPRv3A==}
@@ -3394,7 +3394,7 @@ snapshots:
       '@jridgewell/resolve-uri': 3.1.3
       '@jridgewell/sourcemap-codec': 1.6.0
 
-  '@monei-js/node-sdk@3.13.0(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)':
+  '@monei-js/node-sdk@3.15.0(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)':
     dependencies:
       axios: 1.22.0(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)
     transitivePeerDependencies:
