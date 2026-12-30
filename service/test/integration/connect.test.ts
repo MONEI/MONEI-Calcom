@@ -71,6 +71,8 @@ it("stores the chosen mode's key on the connection that started Connect, and on 
   expect(brokerUrl.origin + brokerUrl.pathname).toBe("https://oauth.monei.com/integrations/authorize");
   expect(brokerUrl.searchParams.get("client_id")).toBe("calcom");
   expect(brokerUrl.searchParams.get("redirect_uri")).toBe(redirectUri);
+  // Else MONEI makes a key for each mode, and nothing uses the other one.
+  expect(brokerUrl.searchParams.get("mode")).toBe("live");
   let form: Record<string, string> = {};
   mockExchange({ live: offerKey(liveKey, "acct-live"), test: offerKey(testKey, "acct-test") }, (sent) => (form = sent));
   mockAllowed("acct-live", true);

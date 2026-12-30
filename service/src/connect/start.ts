@@ -13,7 +13,12 @@ export async function startConnect(request: Request, ctx: AppContext, { connecti
   const input = await readBody(request, startInput);
   if (!input) return fail(400, "Choose Live or Test.");
 
-  const { url, state, verifier } = Connect.start("calcom", buildRedirectUri(ctx.env), ctx.env.MONEI_CONNECT_URL);
+  const { url, state, verifier } = Connect.start(
+    "calcom",
+    buildRedirectUri(ctx.env),
+    ctx.env.MONEI_CONNECT_URL,
+    { mode: input.mode },
+  );
   const { nonceHash, cookie } = createNonce("monei", state);
   await ctx.connectStates.create(state, { kind: "monei", nonceHash, mode: input.mode, verifier, connectionId });
   return respondJson({ url }, 200, { "set-cookie": cookie });
