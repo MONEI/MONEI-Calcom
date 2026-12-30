@@ -265,6 +265,13 @@ it.each<[string, () => void, number, string, boolean]>([
     false,
   ],
   [
+    "a refused account",
+    () => nock(broker).post("/integrations/token").reply(403, { error: "access_denied" }),
+    502,
+    "MONEI could not complete the authorization.",
+    false,
+  ],
+  [
     "an answer that was lost",
     () => nock(broker).post("/integrations/token").replyWithError("socket hang up"),
     502,

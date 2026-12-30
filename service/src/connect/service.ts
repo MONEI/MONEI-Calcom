@@ -49,6 +49,14 @@ function readExchangeFailure(connectionId: string, error: unknown): ConnectOutco
       messages: ["The MONEI authorization code expired or was already used. Start Connect again."],
     };
   }
+  // The broker refuses the account before it makes a key.
+  if (code === "access_denied") {
+    return {
+      state: "failed",
+      status: 502,
+      messages: ["MONEI could not complete the authorization. Start Connect again."],
+    };
+  }
   // The broker may have made the key before the answer was lost, or make it after we stop waiting.
   return error instanceof ExchangeTimeout
     ? { state: "failed", status: 504, messages: ["MONEI did not answer in time. Start Connect again.", possibleKeyHint] }
