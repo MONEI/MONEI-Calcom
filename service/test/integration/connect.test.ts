@@ -232,6 +232,23 @@ it("stores nothing when MONEI refuses the chosen mode, and names the other mode'
   expect(await readStoredKey(connectionId)).toEqual({});
 });
 
+// A new Connect fails the same way each time, so the page must say what to do first.
+it.each([
+  [
+    "cap",
+    "Live: This MONEI account has too many API keys. Revoke the ones that you do not use in MONEI (Settings → API Access), then start Connect again.",
+  ],
+  ["blocked", "Live: This MONEI account is blocked. Contact MONEI support."],
+])("says why MONEI makes no key for the refusal %s", async (code, message) => {
+  const { connectionId } = await seedSignIn();
+  const { state, cookie } = await start(connectionId, "live");
+  mockExchange({ errors: { live: code } });
+
+  const html = await (await callback(state, cookie)).text();
+
+  expect(html).toContain(message);
+});
+
 it("does not show an unknown broker code, and asks to revoke nothing when no key was made", async () => {
   const { connectionId } = await seedSignIn();
   const { state, cookie } = await start(connectionId, "live");

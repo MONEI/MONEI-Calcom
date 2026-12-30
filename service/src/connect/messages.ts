@@ -5,6 +5,11 @@ const brokerRefusals = new Map([
   ["master_disallowed", "The main account does not allow this connection."],
   ["no_test_account", "This MONEI account has no test account."],
   ["ineligible", "This MONEI account is ineligible to connect."],
+  ["blocked", "This MONEI account is blocked. Contact MONEI support."],
+  [
+    "cap",
+    "This MONEI account has too many API keys. Revoke the ones that you do not use in MONEI (Settings → API Access), then start Connect again.",
+  ],
   ["temporarily_unavailable", "MONEI Connect is temporarily unavailable. Try again later."],
 ]);
 
