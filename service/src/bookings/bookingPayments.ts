@@ -55,6 +55,8 @@ const MAX_CHAIN_PAYMENTS = 10;
 
 // MONEI also refuses a refund while another one of the same payment runs.
 const MAX_REFUND_REFUSALS = 3;
+// With the waits between the tries, more than an hour: a short failure at MONEI ends no last read.
+const MAX_KEY_REFUSALS = 5;
 
 // A booker waits for the answer, so a held lock is tried again before they see "processing".
 const VISIT_LOCK_TRIES = 3;
@@ -767,9 +769,24 @@ export function createBookingPayments({
       () => (paymentRow.refund === undefined ? advancePayment(run, paymentRow) : refund(run, paymentRow)),
       async (error) => {
         await reportFailure("payment_failed", { connection: run.connection, ids }, error);
-        await postponePayment(run, paymentRow, { isUrgent: paymentRow.duePK !== undefined });
+        const isUrgent = paymentRow.duePK !== undefined;
+        const isKeyGone = error instanceof MoneiAuthError && run.connection.disconnectedAt !== undefined;
+        if (isKeyGone && !isUrgent) return postponeLastRead(run, paymentRow);
+        await postponePayment(run, paymentRow, { isUrgent });
       },
     );
+  }
+
+  /**
+   * The merchant left and MONEI refuses their key, which nobody replaces any more. The read is only a
+   * precaution: a callback of money that comes late makes the row due, and then it is reported.
+   */
+  async function postponeLastRead(run: Run, paymentRow: PaymentRow) {
+    const keyRefusals = (paymentRow.keyRefusals ?? 0) + 1;
+    if (keyRefusals < MAX_KEY_REFUSALS) return postponePayment(run, paymentRow, { isUrgent: false, keyRefusals });
+    const { connectionId, uid, paymentId } = paymentRow;
+    log("warning", "last_read_given_up", { connectionId, uid, paymentId });
+    return savePayment(run, paymentRow, {}, {});
   }
 
   /** `next` and the failed tries: as in `save`. The refusals in a row are over too, unless `changes` says otherwise. */
@@ -779,19 +796,24 @@ export function createBookingPayments({
 
   /**
    * The payment could not be settled now. `isUrgent`: the booker or the merchant waits for it. `refusals`:
-   * how many times in a row MONEI refused its refund, when that is why.
+   * how many times in a row MONEI refused its refund, when that is why. `keyRefusals`: the same for our key.
    */
   async function postponePayment(
     run: Run,
     paymentRow: PaymentRow,
-    { isUrgent, refusals }: { isUrgent: boolean; refusals?: number },
+    { isUrgent, refusals, keyRefusals }: { isUrgent: boolean; refusals?: number; keyRefusals?: number },
   ) {
     const { paymentId, uid, refund: refundState, attempts } = paymentRow;
     const kind = refundState === undefined ? "payment_not_settled" : "refund_not_done";
     const { changes, isAlertDue } = buildFailedTry(paymentRow, { kind });
     const retryAt = computeRetryTime(attempts);
     if (isAlertDue) log("critical", kind, { connectionId: run.connection.connectionId, uid, paymentId });
-    await savePayment(run, paymentRow, { ...changes, refusals }, isUrgent ? { dueAt: retryAt } : { checkAt: retryAt });
+    await savePayment(
+      run,
+      paymentRow,
+      { ...changes, refusals, keyRefusals },
+      isUrgent ? { dueAt: retryAt } : { checkAt: retryAt },
+    );
   }
 
   function readPayment({ monei }: Run, paymentRow: PaymentRow) {
