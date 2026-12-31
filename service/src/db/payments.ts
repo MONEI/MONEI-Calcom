@@ -123,7 +123,7 @@ export function createPayments(table: AppTable, connections: Connections) {
         .build(UpdateTransaction)
         .item({
           ...key,
-          ...buildRowChanges(noTries),
+          ...buildRowChanges({ ...noTries, keyRefusals: undefined }),
           ...buildCheckKeys(connectionId, key.SK, Date.now() + LAST_READ_MS),
         })
         .options({ condition: { attr: "PK", exists: true } });

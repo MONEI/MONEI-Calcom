@@ -164,8 +164,9 @@ export function createBookingPayments({
 
   // Rows and their alerts
 
-  async function commit(run: Pick<Run, "connection">, rows: RowWrite[]) {
-    const written = await connections.commitWork(run.connection.connectionId, rows);
+  /** With `disconnectedAt`, nothing is written when the merchant signed in again since that disconnect. */
+  async function commit(run: Pick<Run, "connection">, rows: RowWrite[], options: { disconnectedAt?: number } = {}) {
+    const written = await connections.commitWork(run.connection.connectionId, rows, options);
     if (written !== "written") throw new RowChangedError();
   }
 
@@ -771,7 +772,9 @@ export function createBookingPayments({
         await reportFailure("payment_failed", { connection: run.connection, ids }, error);
         const isUrgent = paymentRow.duePK !== undefined;
         const isKeyGone = error instanceof MoneiAuthError && run.connection.disconnectedAt !== undefined;
-        if (isKeyGone && !isUrgent) return postponeLastRead(run, paymentRow);
+        // A booking that waits for its money cannot end before each of its payments is read.
+        const isNeeded = isUrgent || (isAwaitingPayment(run.row.state) && hasWork(run.row));
+        if (isKeyGone && !isNeeded) return postponeLastRead(run, paymentRow);
         await postponePayment(run, paymentRow, { isUrgent });
       },
     );
@@ -779,19 +782,30 @@ export function createBookingPayments({
 
   /**
    * The merchant left and MONEI refuses their key, which nobody replaces any more. The read is only a
-   * precaution: a callback of money that comes late makes the row due, and then it is reported.
+   * precaution: a callback of money that comes late makes the row due, and then it is reported. A sign-in since the
+   * read stops the end: the merchant can store a new key.
    */
   async function postponeLastRead(run: Run, paymentRow: PaymentRow) {
     const keyRefusals = (paymentRow.keyRefusals ?? 0) + 1;
     if (keyRefusals < MAX_KEY_REFUSALS) return postponePayment(run, paymentRow, { isUrgent: false, keyRefusals });
     const { connectionId, uid, paymentId } = paymentRow;
     log("warning", "last_read_given_up", { connectionId, uid, paymentId });
-    return savePayment(run, paymentRow, {}, {});
+    const { disconnectedAt } = run.connection;
+    return savePayment(run, paymentRow, {}, {}, { disconnectedAt });
   }
 
-  /** `next` and the failed tries: as in `save`. The refusals in a row are over too, unless `changes` says otherwise. */
-  async function savePayment(run: Run, paymentRow: PaymentRow, changes: PaymentChanges, next: NextWork) {
-    await commit(run, [payments.buildSave(paymentRow, { ...noTries, refusals: undefined, ...changes }, next)]);
+  /**
+   * `next` and the failed tries: as in `save`. The refusals in a row are over too, unless `changes` says otherwise.
+   * `options`: as in `commit`.
+   */
+  async function savePayment(
+    run: Run,
+    paymentRow: PaymentRow,
+    changes: PaymentChanges,
+    next: NextWork,
+    options: { disconnectedAt?: number } = {},
+  ) {
+    await commit(run, [payments.buildSave(paymentRow, { ...noTries, refusals: undefined, ...changes }, next)], options);
   }
 
   /**
@@ -864,7 +878,8 @@ export function createBookingPayments({
     }
     // The booking's row reads its current payment itself, as long as it has work.
     if (isCurrent && hasWork(row)) return savePayment(run, paymentRow, {}, {});
-    return postponePayment(run, paymentRow, { isUrgent: false });
+    // The bank decides about money: this is no last read any more.
+    return postponePayment(run, paymentRow, { isUrgent: true });
   }
 
   /**
