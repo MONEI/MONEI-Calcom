@@ -5,7 +5,7 @@ import { Deadline } from "../../src/deadline.ts";
 import { hour, minute, useBookings } from "./bookingServer.ts";
 
 const server = useBookings();
-const { table, patchRow, patchConnection, seedMerchant, sweepAfter, listLogs } = server;
+const { table, patchRow, patchConnection, seedMerchant, seedSignIn, sweepAfter, listLogs } = server;
 
 type Merchant = Awaited<ReturnType<typeof seedMerchant>>;
 
@@ -1145,6 +1145,117 @@ describe("rows 19 to 22: payments that are not the current one", () => {
     expect(server.monei.get("pay-1").status).toBe("REFUNDED");
   });
 
+  // A false alarm, and a row that is read for good and stops the purge.
+  it("gives a last read up without an alarm when the merchant left and took the MONEI key away", async () => {
+    const { connectionId, request, getPayment } = await seedMerchant();
+    await request("bk1");
+    await patchConnection(connectionId, { disconnectedAt: Date.now() });
+    await sweepAfter(2 * hour);
+    server.monei.failEvery("read", 401);
+
+    for (const wait of [60, 5, 10, 20]) await sweepAfter(wait * minute);
+    expect(await getPayment("pay-1")).toHaveProperty("checkPK");
+    await sweepAfter(40 * minute);
+
+    const row = await getPayment("pay-1");
+    expect(row).not.toHaveProperty("checkPK");
+    expect(row).not.toHaveProperty("duePK");
+    expect(listLogs("critical")).toEqual([]);
+  });
+
+  // The money of a declined booking, kept.
+  it.each<[string, boolean, number[]]>([
+    ["of a connected merchant, who can store a new key", false, [401, 401, 401, 401, 401, 401]],
+    ["with another failure between the refusals of the key", true, [401, 401, 401, 401, 503, 401]],
+  ])("does not give up a last read %s", async (_case, hasLeft, failures) => {
+    const { connectionId, request } = await seedMerchant();
+    await request("bk1");
+    if (hasLeft) await patchConnection(connectionId, { disconnectedAt: Date.now() });
+    await sweepAfter(2 * hour);
+    server.monei.change("pay-1", { status: "SUCCEEDED" });
+    for (const status of failures) server.monei.failNext("read", status);
+
+    for (const wait of [60, 5, 10, 20, 40, 60]) await sweepAfter(wait * minute);
+    expect(server.monei.get("pay-1").status).toBe("SUCCEEDED");
+    await sweepAfter(hour);
+
+    expect(server.monei.get("pay-1").status).toBe("REFUNDED");
+  });
+
+  // Money that we may owe, and nobody knows.
+  it("reports a late payment with a callback when the merchant left and took the MONEI key away", async () => {
+    const { connectionId, request, pay, getPayment } = await seedMerchant();
+    await request("bk1");
+    await patchConnection(connectionId, { disconnectedAt: Date.now() });
+    await sweepAfter(2 * hour);
+    server.monei.failEvery("read", 401);
+
+    await pay("pay-1");
+    for (const wait of [5, 10, 20, 40, 60, 60]) await sweepAfter(wait * minute);
+
+    expect(listLogs("critical")).toEqual(["payment_not_settled"]);
+    expect(await getPayment("pay-1")).toHaveProperty("duePK");
+  });
+
+  // The paid booking is declined, and its money kept.
+  it("keeps the last read of a replaced payment while its booking waits for the money", async () => {
+    const { connectionId, calcomUserId, request, visitRetry, getBooking } = await seedMerchant();
+    await request("bk1");
+    server.monei.change("pay-1", { status: "EXPIRED" });
+    await visitRetry("bk1");
+    await patchConnection(connectionId, { disconnectedAt: Date.now() });
+    server.monei.failEvery("read", 401);
+    for (const wait of [60, 5, 10, 20, 40, 60]) await sweepAfter(wait * minute);
+    server.monei.change("pay-1", { status: "SUCCEEDED" });
+    server.monei.endOutages();
+    await seedSignIn(calcomUserId);
+
+    await sweepAfter(hour);
+
+    expect(await getBooking("bk1")).toMatchObject({ state: "confirmed", paymentId: "pay-1" });
+    expect(server.calcom.listCalls("decline")).toEqual([]);
+  });
+
+  // The callback told of this money, and nobody looks at it again.
+  it("does not give up a payment that was in progress when the key was taken away", async () => {
+    const { connectionId, request, sendCallback } = await seedMerchant();
+    await request("bk1");
+    await patchConnection(connectionId, { disconnectedAt: Date.now() });
+    await sweepAfter(2 * hour);
+    server.monei.change("pay-1", { status: "PENDING_PROCESSING" });
+    await sendCallback("pay-1");
+    server.monei.failEvery("read", 401);
+    for (const wait of [5, 10, 20, 40, 60, 60]) await sweepAfter(wait * minute);
+    expect(listLogs("critical")).toEqual(["payment_not_settled"]);
+    server.monei.change("pay-1", { status: "SUCCEEDED" });
+    server.monei.endOutages();
+
+    await sweepAfter(hour);
+
+    expect(server.monei.get("pay-1").status).toBe("REFUNDED");
+  });
+
+  // The merchant is back with a new key, and the money of a declined booking is kept.
+  it("does not give up a last read when the merchant signs in during it", async () => {
+    const { connectionId, calcomUserId, request } = await seedMerchant();
+    await request("bk1");
+    await patchConnection(connectionId, { disconnectedAt: Date.now() });
+    await sweepAfter(2 * hour);
+    server.monei.change("pay-1", { status: "SUCCEEDED" });
+    for (let count = 0; count < 5; count += 1) server.monei.failNext("read", 401);
+    for (const wait of [60, 5, 10, 20]) await sweepAfter(wait * minute);
+    server.monei.interruptWith(async () => {
+      server.monei.interruptWith(undefined);
+      await seedSignIn(calcomUserId);
+    });
+    await sweepAfter(40 * minute);
+    expect(server.monei.get("pay-1").status).toBe("SUCCEEDED");
+
+    await sweepAfter(5 * minute);
+
+    expect(server.monei.get("pay-1").status).toBe("REFUNDED");
+  });
+
   it("finds the late payment of a booking that started accepted and unpaid", async () => {
     const { request, getBooking } = await seedMerchant();
     await request("bk1", { start: "2027-02-01T12:00:00.000Z" });
@@ -1268,7 +1379,7 @@ describe("rows 19 to 22: payments that are not the current one", () => {
     if (status === "PENDING_PROCESSING") {
       server.monei.change("pay-1", { status });
       await sweepAfter(minute);
-      expect(await getPayment("pay-1")).toMatchObject({ checkSK: "0001801476300000#PAY#pay-1" });
+      expect(await getPayment("pay-1")).toMatchObject({ dueSK: "0001801476300000#PAY#pay-1" });
     }
     server.monei.change("pay-1", { status: "SUCCEEDED" });
 

@@ -58,9 +58,10 @@ type MoneiAccount = { moneiAccountId: string; mode: Mode };
 
 /**
  * - "account_changed": the connection has another MONEI account or mode than the caller expects.
+ * - "disconnect_over": the merchant signed in again since the disconnect that the work is about.
  * - `unchangedRows`: the positions of the rows whose own condition failed.
  */
-type CommitResult = "written" | "account_changed" | { unchangedRows: number[] };
+type CommitResult = "written" | "account_changed" | "disconnect_over" | { unchangedRows: number[] };
 
 // DynamoDB takes at most 25 deletes in one batch.
 const DELETE_BATCH = 25;
@@ -261,14 +262,19 @@ export function createConnections(table: AppTable) {
     /**
      * Writes rows of the connection in one transaction, together with the `keySeq` step that stops a
      * key change or a purge from crossing the work. Nothing is written unless every row's own
-     * condition holds, and with `account` also only while the connection has that MONEI account and
-     * mode. Throws when the connection is gone or being purged, as the work would be lost, and with
-     * `needsConnected` also when it is disconnected.
+     * condition holds, with `account` also only while the connection has that MONEI account and
+     * mode, and with `disconnectedAt` only while that disconnect lasts. Throws when the connection is
+     * gone or being purged, as the work would be lost, and with `needsConnected` also when it is
+     * disconnected.
      */
     async commitWork(
       connectionId: string,
       rows: RowWrite[],
-      { needsConnected = false, account }: { needsConnected?: boolean; account?: MoneiAccount } = {},
+      {
+        needsConnected = false,
+        disconnectedAt,
+        account,
+      }: { needsConnected?: boolean; disconnectedAt?: number; account?: MoneiAccount } = {},
     ): Promise<CommitResult> {
       try {
         await retryTransactionConflict(() =>
@@ -282,6 +288,7 @@ export function createConnections(table: AppTable) {
                     { attr: "PK", exists: true },
                     { attr: "purgingAt", exists: false },
                     ...(needsConnected ? [{ attr: "disconnectedAt", exists: false } as const] : []),
+                    ...(disconnectedAt === undefined ? [] : [{ attr: "disconnectedAt", eq: disconnectedAt } as const]),
                     ...(account
                       ? [
                           { attr: "moneiAccountId", eq: account.moneiAccountId } as const,
@@ -305,6 +312,7 @@ export function createConnections(table: AppTable) {
           connection !== undefined &&
           connection.purgingAt === undefined &&
           !(needsConnected && connection.disconnectedAt !== undefined);
+        if (canWork && disconnectedAt !== undefined && connection.disconnectedAt !== disconnectedAt) return "disconnect_over";
         if (account && canWork) return "account_changed";
         throw new Error("The connection is gone, disconnected or being purged", { cause: error });
       }

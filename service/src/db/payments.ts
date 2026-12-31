@@ -39,7 +39,11 @@ export type PaymentFields = {
 };
 
 /** What a lock holder changes on a row. */
-export type PaymentChanges = Partial<Tries> & { refund?: (typeof refundStates)[number]; refusals?: number };
+export type PaymentChanges = Partial<Tries> & {
+  refund?: (typeof refundStates)[number];
+  refusals?: number;
+  keyRefusals?: number;
+};
 
 function getPaymentKey(connectionId: string, paymentId: string) {
   return { PK: getConnectionPartition(connectionId), SK: `${rowPrefixes.payment}${paymentId}` };
@@ -64,6 +68,8 @@ export function createPayments(table: AppTable, connections: Connections) {
         .optional(),
       /** How many times in a row MONEI refused the refund. Any other failure starts the count again. */
       refusals: number().optional(),
+      /** How many times in a row MONEI refused the key for the last read, after a disconnect. */
+      keyRefusals: number().optional(),
       /** Goes up with each unlocked mark; a lock holder writes only over the value it read. */
       markSeq: number(),
       createdAt: number(),
@@ -117,7 +123,7 @@ export function createPayments(table: AppTable, connections: Connections) {
         .build(UpdateTransaction)
         .item({
           ...key,
-          ...buildRowChanges(noTries),
+          ...buildRowChanges({ ...noTries, keyRefusals: undefined }),
           ...buildCheckKeys(connectionId, key.SK, Date.now() + LAST_READ_MS),
         })
         .options({ condition: { attr: "PK", exists: true } });
@@ -152,7 +158,7 @@ export function createPayments(table: AppTable, connections: Connections) {
     /**
      * A change of a row by the holder of its chain lock, for `connections.commitWork`. It fails when a
      * mark came in or the refund moved on since `row` was read. `next` replaces both index keys:
-     * without it the row has no work left.
+     * without it the row has no work left. The refusals of the key in a row are over, unless `changes` says otherwise.
      */
     buildSave(
       { connectionId, paymentId, markSeq, refund, missing }: StoredPayment,
@@ -162,7 +168,11 @@ export function createPayments(table: AppTable, connections: Connections) {
       const key = getPaymentKey(connectionId, paymentId);
       return entity
         .build(UpdateTransaction)
-        .item({ ...key, ...buildRowChanges({ missing, ...changes }), ...buildRowKeys(connectionId, key.SK, next) })
+        .item({
+          ...key,
+          ...buildRowChanges({ missing, keyRefusals: undefined, ...changes }),
+          ...buildRowKeys(connectionId, key.SK, next),
+        })
         .options({
           condition: {
             and: [
